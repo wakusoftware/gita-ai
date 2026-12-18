@@ -1,0 +1,180 @@
+"""CLI del asistente: diagnóstico, inicio de sesión de conectores y arranque."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import typer
+from pydantic import ValidationError
+
+from asistente.settings import LLMProvider, Settings
+
+app = typer.Typer(help="Asistente ejecutivo de IA.", no_args_is_help=True)
+
+MIN_PYTHON = (3, 12)
+MIN_NODE = 20
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str
+
+
+def _check_python() -> Check:
+    v = sys.version_info
+    ok = (v.major, v.minor) >= MIN_PYTHON
+    detail = f"{v.major}.{v.minor}.{v.micro}"
+    if not ok:
+        detail += " — se requiere 3.12 o superior (uv python install 3.12)"
+    return Check("Python", ok, detail)
+
+
+def _check_node() -> Check:
+    node = shutil.which("node")
+    if not node or not shutil.which("npx"):
+        return Check("Node.js", False, "no encontrado — instala Node 20+ (brew install node)")
+    out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
+    match = re.match(r"v(\d+)", out)
+    ok = bool(match) and int(match.group(1)) >= MIN_NODE
+    return Check("Node.js", ok, out if ok else f"{out} — se requiere v{MIN_NODE} o superior")
+
+
+def _check_env_file() -> Check:
+    if Path(".env").exists():
+        return Check(".env", True, "presente")
+    # En Docker la configuración llega como variables de entorno (env_file de compose).
+    if os.environ.get("LLM_PROVIDER"):
+        return Check("Configuración", True, "desde variables de entorno")
+    return Check(".env", False, "no existe — copia .env.example a .env y complétalo")
+
+
+def _check_llm_config(settings: Settings) -> list[Check]:
+    checks = [
+        Check("LLM_MODEL", bool(settings.llm_model), settings.llm_model or "falta"),
+        Check("LLM_MODEL_FAST", bool(settings.llm_model_fast), settings.llm_model_fast or "falta"),
+    ]
+    needs_key = settings.llm_provider is not LLMProvider.OPENAI_COMPATIBLE
+    has_key = bool(settings.llm_api_key) or (
+        settings.llm_provider is LLMProvider.OPENAI and bool(settings.openai_api_key)
+    )
+    if needs_key:
+        checks.append(Check("LLM_API_KEY", has_key, "definida" if has_key else "falta"))
+    return checks
+
+
+def _check_voice(settings: Settings) -> Check | None:
+    if not settings.voice_enabled:
+        return None
+    ok = bool(settings.openai_key)
+    detail = "definida" if ok else "falta OPENAI_API_KEY (o pon VOICE_ENABLED=false)"
+    return Check("Clave de voz", ok, detail)
+
+
+def _check_data_dir(settings: Settings) -> Check:
+    try:
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        probe = settings.data_dir / ".probe"
+        probe.write_text("ok")
+        probe.unlink()
+        return Check("Carpeta de datos", True, str(settings.data_dir.resolve()))
+    except OSError as exc:
+        return Check("Carpeta de datos", False, f"no se puede escribir: {exc}")
+
+
+def _ping_models(settings: Settings) -> list[Check]:
+    from asistente.llm.factory import ModelConfigError, build_chat_model
+
+    checks = []
+    for tier in ("main", "fast"):
+        label = f"Modelo {tier} ({settings.llm_provider.value})"
+        try:
+            profile = build_chat_model(settings, tier)
+            reply = profile.model.invoke("Responde solo con la palabra: listo")
+            text = str(reply.content).strip()[:60]
+            checks.append(Check(label, True, f"{profile.name} → {text!r}"))
+        except ModelConfigError as exc:
+            checks.append(Check(label, False, str(exc)))
+        except Exception as exc:  # noqa: BLE001 - se reporta cualquier fallo del proveedor
+            checks.append(Check(label, False, f"error del proveedor: {exc}"))
+    return checks
+
+
+def _print(checks: list[Check]) -> bool:
+    for c in checks:
+        mark = typer.style("✓", fg="green") if c.ok else typer.style("✗", fg="red")
+        typer.echo(f" {mark} {c.name}: {c.detail}")
+    return all(c.ok for c in checks)
+
+
+@app.command()
+def doctor(
+    llm: bool = typer.Option(False, "--llm", help="Envía un mensaje de prueba al modelo."),
+) -> None:
+    """Verifica el entorno e imprime qué falta."""
+    checks = [_check_python(), _check_node(), _check_env_file()]
+    try:
+        settings = Settings()
+    except ValidationError as exc:
+        _print(checks)
+        for err in exc.errors():
+            typer.echo(typer.style(f" ✗ Configuración: {err['msg']}", fg="red"))
+        raise typer.Exit(1) from None
+
+    checks += _check_llm_config(settings)
+    voice = _check_voice(settings)
+    if voice:
+        checks.append(voice)
+    checks.append(_check_data_dir(settings))
+    if llm:
+        checks += _ping_models(settings)
+
+    if _print(checks):
+        typer.echo("Todo listo.")
+    else:
+        typer.echo("Hay puntos pendientes (✗).")
+        raise typer.Exit(1)
+
+
+def _pending(milestone: str) -> None:
+    typer.echo(f"Disponible a partir del hito {milestone}.")
+    raise typer.Exit(2)
+
+
+@app.command()
+def tools() -> None:
+    """Lista herramientas reales por conector y su nivel en la política."""
+    _pending("H1")
+
+
+@app.command()
+def run() -> None:
+    """Arranca el backend y la interfaz."""
+    _pending("H1")
+
+
+@app.command()
+def login(connector: str = typer.Argument(..., help="calendar | plaud")) -> None:
+    """Inicia sesión OAuth de un conector."""
+    _pending("H2" if connector == "calendar" else "H3")
+
+
+@app.command()
+def briefing() -> None:
+    """Genera el briefing ahora."""
+    _pending("H6")
+
+
+@app.command()
+def wipe() -> None:
+    """Borra los datos locales, con confirmación."""
+    _pending("H7")
+
+
+if __name__ == "__main__":
+    app()
