@@ -1,0 +1,104 @@
+"""API de punta a punta con un modelo simulado y el servidor Monday falso."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+
+from asistente.api.app import TOKEN_PLACEHOLDER, create_app
+from asistente.api.runtime import start_runtime
+from asistente.llm.factory import ModelProfile
+from asistente.settings import LLMProvider, Zone
+
+
+class ToolCapableFake(GenericFakeChatModel):
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+def profile(responses: list[AIMessage]) -> ModelProfile:
+    model = ToolCapableFake(messages=iter(responses), disable_streaming=True)
+    return ModelProfile(model, LLMProvider.OPENAI, "fake", Zone.EXTERNAL)
+
+
+def scripted_turn() -> list[AIMessage]:
+    return [
+        AIMessage(
+            "",
+            tool_calls=[{"id": "c1", "name": "get_board_items_page", "args": {"board_id": "1001"}}],
+        ),
+        AIMessage("El proyecto tiene una tarea bloqueada: Pruebas de carga."),
+    ]
+
+
+@pytest.fixture
+def client(settings):
+    main, fast = profile(scripted_turn()), profile([AIMessage("resumen")])
+
+    async def factory(s):
+        return await start_runtime(s, main=main, fast=fast)
+
+    settings.web_dist.mkdir(parents=True)
+    (settings.web_dist / "index.html").write_text(
+        f'<meta name="session-token" content="{TOKEN_PLACEHOLDER}">'
+    )
+    app = create_app(settings, runtime_factory=factory)
+    with TestClient(app) as c:
+        c.headers["X-Session-Token"] = app.state.session_token
+        yield c
+
+
+def sse_events(text: str) -> list[tuple[str, dict]]:
+    events = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "event" in fields:
+            events.append((fields["event"], json.loads(fields.get("data", "{}"))))
+    return events
+
+
+def test_requires_session_token(client):
+    r = client.get("/api/status", headers={"X-Session-Token": "otro"})
+    assert r.status_code == 401
+
+
+def test_index_injects_session_token(client):
+    html = client.get("/").text
+    assert TOKEN_PLACEHOLDER not in html
+    assert client.headers["X-Session-Token"] in html
+
+
+def test_status_reports_connectors_and_model(client):
+    body = client.get("/api/status").json()
+    assert body["model"] == {"provider": "openai", "name": "fake"}
+    monday = next(c for c in body["connectors"] if c["name"] == "monday")
+    assert monday["state"] == "ok"
+    assert monday["unclassified"] == ["brand_new_tool"]
+
+
+def test_chat_streams_tool_trace_and_answer(client):
+    r = client.post("/api/chat", json={"message": "¿Cómo va el proyecto Core?"})
+    assert r.status_code == 200
+    events = sse_events(r.text)
+    kinds = [k for k, _ in events]
+    assert kinds[0] == "thread" and kinds[-1] == "done"
+    assert "error" not in kinds
+
+    start = next(d for k, d in events if k == "tool_start")
+    assert start["name"] == "get_board_items_page" and start["connector"] == "monday"
+    end = next(d for k, d in events if k == "tool_end")
+    assert end["ok"] and end["chars"] > 0
+    answer = "".join(d["text"] for k, d in events if k == "token")
+    assert "Pruebas de carga" in answer
+
+    thread_id = events[0][1]["id"]
+    assert [t["id"] for t in client.get("/api/threads").json()] == [thread_id]
+    messages = client.get(f"/api/threads/{thread_id}").json()["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant"]
+    assert messages[1]["tools"][0]["connector"] == "monday"
+
+
+def test_unknown_thread_is_404(client):
+    assert client.get("/api/threads/nope").status_code == 404

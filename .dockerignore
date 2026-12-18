@@ -4,6 +4,7 @@
 data
 secrets
 web/node_modules
+mcp/node_modules
 web/dist
 **/__pycache__
 .pytest_cache

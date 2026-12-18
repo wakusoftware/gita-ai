@@ -1,0 +1,5 @@
+# Google Calendar (sección 6.5). Solo lectura en la Fase 1.
+read:    [list_calendars, list_events, get_event, search_events, suggest_time]
+write:   []    # al habilitar CU-11: [create_event, update_event, respond_to_event]
+blocked: [create_event, update_event, respond_to_event, delete_event]
+# Lo no listado también queda bloqueado.

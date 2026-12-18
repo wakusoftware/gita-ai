@@ -1,0 +1,36 @@
+# Registro de conectores (especificación, sección 6.1).
+# Los servidores MCP se instalan con `npm --prefix mcp ci` (versiones en mcp/package-lock.json).
+connectors:
+  monday:
+    enabled: true
+    zone: external
+    transport: stdio
+    # Instalado desde mcp/package-lock.json (versiones fijadas, también las transitivas).
+    command: mcp/node_modules/.bin/mcp-server-monday-api
+    # --read-only: segunda barrera mientras no existan aprobaciones (H4).
+    # El servidor espera un valor tras la bandera: "--read-only" solo se ignora.
+    args: ["--read-only", "true"]
+    auth: { type: env_token, var: MONDAY_API_TOKEN, pass_as: MONDAY_TOKEN }
+    policy: policies/monday.yaml
+
+  calendar:
+    enabled: false            # H2
+    zone: external
+    transport: http
+    url: https://calendarmcp.googleapis.com/mcp/v1
+    auth:
+      type: google_oauth
+      scopes: [calendar.calendarlist.readonly, calendar.events.readonly, calendar.events.freebusy]
+    policy: policies/calendar.yaml
+    accounts:
+      - { id: personal, label: "Personal", calendars: [primary] }
+      - { id: asistente, label: "Agenda gestionada por la asistente", calendars: [primary] }
+
+  plaud:
+    enabled: false            # H3
+    zone: external
+    transport: stdio
+    command: mcp/node_modules/.bin/plaud-mcp
+    args: []
+    auth: { type: server_managed_oauth }
+    policy: policies/plaud.yaml

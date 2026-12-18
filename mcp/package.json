@@ -1,0 +1,9 @@
+{
+  "name": "asistente-mcp-servers",
+  "private": true,
+  "description": "Servidores MCP con versiones fijadas por package-lock.json (sección 11.8).",
+  "dependencies": {
+    "@mondaydotcomorg/monday-api-mcp": "3.3.1",
+    "@plaud-ai/mcp": "0.3.20"
+  }
+}

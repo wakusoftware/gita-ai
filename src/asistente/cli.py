@@ -1,5 +1,6 @@
 """CLI del asistente: diagnóstico, inicio de sesión de conectores y arranque."""
 
+import logging
 import os
 import re
 import shutil
@@ -146,16 +147,58 @@ def _pending(milestone: str) -> None:
     raise typer.Exit(2)
 
 
+LEVEL_COLORS = {"read": "green", "write": "yellow", "blocked": "red"}
+
+
+async def _list_tools(settings: Settings) -> None:
+    from asistente.connectors.loader import ConnectorManager
+    from asistente.connectors.policy import Level
+    from asistente.connectors.registry import load_registry
+
+    manager = ConnectorManager(settings, settings.llm_zone, frozenset(Level))
+    try:
+        await manager.start(load_registry(settings.config_dir))
+    finally:
+        await manager.aclose()
+
+    for status in manager.status.values():
+        typer.echo(
+            typer.style(f"\n{status.name}", bold=True) + f" — {status.state}: {status.detail}"
+        )
+        for tool in sorted(status.tools, key=lambda t: (t.level, t.name)):
+            level = typer.style(f"{tool.level.value:8}", fg=LEVEL_COLORS[tool.level.value])
+            note = "" if tool.classified else typer.style("  (sin clasificar)", fg="magenta")
+            typer.echo(f"  {level} {tool.name}{note}")
+        if status.unclassified:
+            typer.echo(
+                f"  ⚠ {len(status.unclassified)} sin clasificar: se tratan como bloqueadas. "
+                "Clasifícalas en su política."
+            )
+
+
 @app.command()
 def tools() -> None:
     """Lista herramientas reales por conector y su nivel en la política."""
-    _pending("H1")
+    import asyncio
+
+    asyncio.run(_list_tools(Settings()))
 
 
 @app.command()
 def run() -> None:
     """Arranca el backend y la interfaz."""
-    _pending("H1")
+    import uvicorn
+
+    settings = Settings()
+    logging.basicConfig(level=settings.log_level)
+    typer.echo(f"{settings.assistant_name} en http://127.0.0.1:{settings.app_port}")
+    uvicorn.run(
+        "asistente.api.app:app_factory",
+        factory=True,
+        host=settings.app_host,
+        port=settings.app_port,
+        log_level=settings.log_level.lower(),
+    )
 
 
 @app.command()

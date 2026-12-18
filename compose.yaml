@@ -5,6 +5,7 @@ services:
     env_file: .env
     environment:
       APP_HOST: 0.0.0.0
+      APP_PORT: 8787          # puerto interno fijo; el externo sale de APP_PORT en .env
     ports:
       # Solo accesible desde este equipo (sección 11.4 de la especificación).
       - "127.0.0.1:${APP_PORT:-8787}:8787"
@@ -12,8 +13,5 @@ services:
       - ./data:/app/data
       - ./secrets:/app/secrets:ro
       - ./config:/app/config:ro
-      - npm-cache:/home/asistente/.npm
     restart: unless-stopped
 
-volumes:
-  npm-cache:

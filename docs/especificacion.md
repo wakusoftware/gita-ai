@@ -1,8 +1,9 @@
 # Asistente ejecutivo de IA (estilo "Jarvis") — Especificación de desarrollo
 
-- **Versión:** 0.3 (en construcción: H0 cerrado)
+- **Versión:** 0.4 (en construcción: H0 y H1 cerrados)
 - **Fecha:** 2026-12-18
 - **Cambio en 0.2:** de Google se usa solo Calendar; el correo está en Carbonio, de acceso interno, y pasa a la Fase 2
+- **Cambios en 0.4:** dos modos de interfaz, chat y HUD sci-fi (sección 10); servidores MCP instalados desde lockfile; correcciones verificadas del servidor de Monday (6.2)
 - **Cambios en 0.3:** OpenAI para modelo y voz (D1, D2); el calendario se lee de **dos cuentas personales de Gmail**, la del dueño y la que maneja su asistente ejecutiva (D4, D12); la aplicación corre en **contenedor Docker** en el equipo local (D9); la síntesis de voz pasa a la Realtime API de OpenAI (sección 8)
 - **Dueño:** Vicepresidencia de Tecnología
 - **Idioma del producto:** español
@@ -174,6 +175,7 @@ gita-ai/                         # raíz del repositorio
 │   ├── unit/
 │   ├── fakes/                   # servidores MCP simulados
 │   └── evals/                   # preguntas de referencia e inyección de instrucciones
+├── mcp/                         # servidores MCP fijados (package-lock.json)
 ├── data/                        # SQLite y caché (fuera de git; volumen)
 └── secrets/                     # cliente OAuth y tokens (fuera de git; volumen)
 ```
@@ -223,9 +225,9 @@ connectors:
     enabled: true
     zone: external
     transport: stdio
-    command: npx
-    args: ["-y", "@mondaydotcomorg/monday-api-mcp@<versión fijada>"]
-    auth: { type: env_token, var: MONDAY_API_TOKEN }
+    command: mcp/node_modules/.bin/mcp-server-monday-api
+    args: ["--read-only", "true"]
+    auth: { type: env_token, var: MONDAY_API_TOKEN, pass_as: MONDAY_TOKEN }
     policy: policies/monday.yaml
 
   calendar:
@@ -249,8 +251,8 @@ connectors:
     enabled: true
     zone: external
     transport: stdio
-    command: npx
-    args: ["-y", "@plaud-ai/mcp@<versión fijada>"]
+    command: mcp/node_modules/.bin/plaud-mcp
+    args: []
     auth: { type: server_managed_oauth }
     policy: policies/plaud.yaml
 ```
@@ -264,7 +266,8 @@ Reglas:
 
 - **Servidor:** MCP oficial de monday.com. Dos formas: local con `npx @mondaydotcomorg/monday-api-mcp` y token, o servidor hospedado en `https://mcp.monday.com/mcp`.
 - **Elección para la Fase 1:** local por stdio con token personal. Es la ruta con menos piezas. El hospedado queda como alternativa (admite token de API, aplicación OAuth propia o registro dinámico de cliente).
-- **Token:** pasarlo por variable de entorno si el servidor lo admite, para no exponerlo en la lista de procesos. El token hereda los permisos del usuario en Monday.
+- **Token:** se pasa al servidor en la variable `MONDAY_TOKEN` (verificado en el código de la v3.3.1; el README dice `monday_token`, que no funciona), nunca como argumento, para no exponerlo en la lista de procesos. El token hereda los permisos del usuario en Monday.
+- **Modo solo lectura:** mientras no existan aprobaciones (H4) el servidor corre con `--read-only true`. La bandera exige un valor: escrita sola al final de los argumentos se ignora en silencio y el servidor queda con escritura.
 - **Cuota:** las llamadas del MCP cuentan contra el límite diario de la API de la cuenta. Guardar en caché el esquema de tableros y evitar consultas repetidas.
 - **Cuidado:** el servidor incluye herramientas de GraphQL crudo, capaces de modificar datos. Van bloqueadas o con aprobación (sección 6.5).
 
@@ -449,14 +452,35 @@ El emparejamiento es aproximado. Mostrar el nivel de certeza y nunca crear tarea
 
 ## 10. Interfaz
 
-Aplicación web de una sola página, servida por el backend en `http://127.0.0.1:<puerto>`.
+Aplicación web de una sola página, servida por el backend en `http://127.0.0.1:<puerto>`. Interfaz propia (no se hace fork de Open WebUI): las aprobaciones que pausan al agente, la traza de herramientas, el briefing y el modo HUD no encajan en un cliente genérico, y un fork grande es costoso de mantener y amplía la superficie de ataque. Si en la Fase 2 hace falta multiusuario, se puede exponer un endpoint compatible con OpenAI para usar Open WebUI sin modificar como cliente adicional.
 
-- **Chat:** respuestas en streaming; fuentes desplegables por respuesta; traza de herramientas usadas (CU-10).
+Hay **dos modos** sobre el mismo backend. Comparten conversaciones, aprobaciones y auditoría, y se alternan con un botón o atajo de teclado sin perder la conversación.
+
+### 10.1 Modo chat (trabajo)
+
+Estilo de asistente conversacional tradicional (tipo Open WebUI o ChatGPT).
+
+- **Conversaciones:** lista lateral; renombrar, borrar y buscar.
+- **Chat:** respuestas en streaming en Markdown (tablas, enlaces); copiar respuesta; fuentes desplegables y traza de herramientas por respuesta (CU-10).
 - **Voz:** botón de pulsar para hablar, indicador de escucha y de reproducción.
-- **Aprobaciones:** tarjetas en línea dentro del chat y un contador de pendientes.
+- **Aprobaciones:** tarjetas en línea dentro del chat y un contador de pendientes. Es el único lugar donde se aprueba.
 - **Briefing:** vista propia con el resumen del día y acceso a los anteriores.
-- **Estado:** panel con cada conector (conectado, error, sesión vencida), modelo activo y consumo de tokens del día.
+- **Estado:** panel con cada conector (y cada cuenta de Google): conectado, error o sesión vencida; modelo activo y consumo de tokens del día.
 - **Estilo:** oscuro, sobrio, tipo consola de mando; legible antes que decorativo.
+
+Fuera de alcance, aunque Open WebUI lo tenga: catálogo de modelos, subir documentos y gestión de usuarios.
+
+### 10.2 Modo HUD (sci-fi)
+
+Pantalla completa de inspiración ciencia ficción, con la voz al centro: el "modo Jarvis". **Diseño original**: no reproduce la interfaz, los gráficos ni la marca de ninguna película.
+
+- **Orbe central:** reacciona a la voz del usuario (escucha) y a la del asistente (habla), con estados visibles de escuchando, pensando y hablando.
+- **Paneles tipo holograma:** agenda del día (ambas cuentas), proyectos en riesgo y compromisos pendientes; se actualizan con cada respuesta.
+- **Herramientas:** cada consulta aparece como un "escaneo" de su fuente (Monday, Calendar, Plaud) mientras ocurre.
+- **Respuesta:** hablada y breve (8.2); el detalle aparece como tarjetas en los paneles.
+- **Aprobaciones:** aviso visual de acción pendiente que lleva al modo chat para aprobar (no se aprueba por voz en la Fase 1, 7.4).
+- **Inicio:** el briefing del día es la pantalla de entrada del HUD (H6).
+- **Accesibilidad:** las animaciones respetan `prefers-reduced-motion`; todo lo que se muestra en el HUD está disponible también en el modo chat.
 
 API del backend (mínima):
 
@@ -487,7 +511,7 @@ API del backend (mínima):
 5. **Datos en disco:** `data/` contiene conversaciones, índice de reuniones y auditoría. Documentar su ubicación, permitir borrarlo con un comando y recomendar disco cifrado.
 6. **Auditoría:** tabla con fecha, hilo, conector, herramienta, resumen de argumentos, tamaño del resultado, duración, resultado, y quién aprobó. Las transcripciones y las descripciones de eventos no se copian a la auditoría.
 7. **Datos hacia terceros:** el contenido consultado viaja al proveedor del modelo y, si se usa voz, el audio al proveedor de voz. El servidor MCP remoto de Plaud, el que usan los clientes por HTTP, está alojado en Estados Unidos; el servidor local por stdio evita ese salto intermedio. Ver el punto a validar de la sección 2.
-8. **Cadena de suministro:** versiones fijadas de los paquetes MCP y revisión antes de actualizarlos.
+8. **Cadena de suministro:** los servidores MCP se instalan desde `mcp/package-lock.json` (`npm ci`), no con `npx -y`: así quedan fijadas también las dependencias transitivas (el servidor de Monday declara `agent-toolkit` como `"*"`). Revisar el cambio del lockfile antes de actualizarlos.
 
 ---
 
@@ -555,12 +579,12 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | Hito | Entrega | Criterio de aceptación |
 |---|---|---|
 | H0 | Esqueleto, configuración, `asistente doctor`, fábrica de modelos, `Dockerfile` y `compose.yaml` | Un mensaje de prueba responde con el proveedor configurado, también dentro del contenedor. **Cerrado** con OpenAI |
-| H1 | Conector Monday en lectura + chat de texto en la interfaz | CU-03 funciona; herramientas no clasificadas no llegan al modelo |
+| H1 | Conector Monday en lectura + modo chat en la interfaz | CU-03 funciona; herramientas no clasificadas no llegan al modelo. **Cerrado** con la cuenta real de Monday |
 | H2 | Conector Google Calendar: OAuth por cuenta, solo lectura, dos cuentas | CU-02 funciona sobre la agenda combinada y sin duplicados; el token de cada cuenta se renueva solo; reiniciar el contenedor no pide volver a iniciar sesión; si una cuenta falla, la otra sigue |
 | H3 | Conector Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06 funcionan; CU-01 combina las tres fuentes |
 | H4 | Aprobaciones, auditoría y escrituras | CU-05 funciona (y CU-11 si se habilita); ninguna escritura ocurre sin aprobación; todo queda auditado |
-| H5 | Voz | CU-09 funciona en español; latencia medida y registrada |
-| H6 | Briefing y cruce de compromisos | CU-07 y CU-08 funcionan; briefing programado se genera solo |
+| H5 | Voz + modo HUD (10.2) | CU-09 funciona en español en ambos modos; latencia medida y registrada; el HUD muestra escucha, consulta y respuesta |
+| H6 | Briefing y cruce de compromisos | CU-07 y CU-08 funcionan; briefing programado se genera solo y es la pantalla de inicio del HUD |
 | H7 | Endurecimiento | Evaluaciones de la sección 14 pasan; imagen reducida y revisada; README permite instalar desde cero con Docker |
 
 Orden pensado para reducir riesgo: primero lo que valida la arquitectura (H0, H1), luego el riesgo técnico mayor (OAuth de Google en H2), y la voz al final porque no cambia el núcleo.

@@ -1,0 +1,87 @@
+# Monday (sección 6.5). Verificado con `asistente tools` contra monday-api-mcp 3.3.1
+# (agent-toolkit 5.80.10) en modo --read-only. Lo no listado queda bloqueado.
+
+read:
+  - get_board_info
+  - get_board_schema
+  - get_board_items_page
+  - get_full_board_data
+  - get_board_activity
+  - board_insights
+  - get_updates
+  - list_users_and_teams
+  - list_workspaces
+  - workspace_info
+  - search
+  - get_user_context
+  - read_docs
+  - get_monday_dev_sprints_boards
+  - get_sprints_metadata
+  - get_sprint_summary
+  - get_column_type_info
+
+# Se exponen solo cuando existan las aprobaciones (H4).
+write:
+  - create_item
+  - create_items
+  - change_item_column_values
+  - update_items
+  - create_update
+  - create_updates
+  - move_item_to_group
+
+blocked:
+  # GraphQL crudo: puede leer o modificar cualquier cosa.
+  - all_monday_api
+  - all_api_read
+  - all_api_write
+  - get_graphql_schema
+  - get_type_details
+  # Borrado y deshacer.
+  - delete_item
+  - delete_update
+  - delete_column
+  - delete_object_schema
+  - delete_object_schema_columns
+  - undo_action
+  # Automatizaciones.
+  - list_automations
+  - manage_automations
+  - create_automation
+  - configure_ai_column
+  - remove_ai_from_column
+  # Estructura de tableros, espacios y vistas.
+  - create_board
+  - create_column
+  - update_column
+  - create_group
+  - use_template
+  - create_workspace
+  - update_workspace
+  - create_folder
+  - update_folder
+  - move_object
+  - create_view
+  - update_view
+  - create_view_table
+  - update_view_table
+  - create_dashboard
+  - create_widget
+  # Descarga de archivos y adjuntos (sección 11: sin canales de salida).
+  - fetch_file_content
+  - get_asset_upload_url
+  - finalize_asset_upload
+  # Envíos a terceros.
+  - create_notification
+  - submit_bug_or_feature_request
+  # Sin uso en la Fase 1 (revisado al verificar el servidor real).
+  - get_assets
+  - get_form
+  - get_object_schemas
+  - all_widgets_schema
+  - check_template_status
+  - fetch_custom_activity
+  - get_automation_runs
+  - get_automation_statistics
+  - get_monday_knowledge
+  - link_board_items_workflow

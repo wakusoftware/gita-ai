@@ -67,12 +67,20 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     config_dir: Path = Path("./config")
     data_dir: Path = Path("./data")
+    web_dist: Path = Path("./web/dist")
 
     @model_validator(mode="after")
     def _check_provider(self) -> "Settings":
         if self.llm_provider is LLMProvider.OPENAI_COMPATIBLE and not self.llm_base_url:
             raise ValueError("LLM_PROVIDER=openai_compatible requiere LLM_BASE_URL.")
         return self
+
+    @property
+    def sqlite_path(self) -> Path:
+        prefix = "sqlite:///"
+        if not self.database_url.startswith(prefix):
+            raise ValueError("En la Fase 1 DATABASE_URL debe ser sqlite:///<ruta>.")
+        return Path(self.database_url.removeprefix(prefix))
 
     @property
     def openai_key(self) -> str | None:

@@ -1,0 +1,4 @@
+# Plaud (sección 6.4). Nombres a confirmar con `asistente tools` en H3.
+read:    [list_files, get_file, get_note, get_transcript]
+write:   []
+blocked: [login, logout, get_current_user]

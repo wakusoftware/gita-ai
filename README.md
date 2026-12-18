@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: hito **H0** (esqueleto, configuración, diagnóstico y fábrica de modelos). La instalación desde cero se completa en H7.
+> Estado: **H0** cerrado; **H1** (Monday en lectura + chat web) construido, pendiente de probar con una cuenta real de Monday.
 
 ## Requisitos
 
@@ -21,8 +21,12 @@ uv python install 3.12
 
 ```sh
 uv sync
-cp .env.example .env   # completar LLM_MODEL, LLM_MODEL_FAST, LLM_API_KEY…
+npm --prefix mcp ci --ignore-scripts   # servidores MCP con versiones fijadas
+npm --prefix web ci && npm --prefix web run build
+cp .env.example .env                   # completar claves y modelos
 uv run asistente doctor
+uv run asistente tools                 # herramientas reales por conector y su nivel
+uv run asistente run                   # http://127.0.0.1:8787
 ```
 
 `asistente doctor` indica qué falta. Con `--llm` envía además un mensaje de prueba al modelo principal y al rápido:
@@ -41,7 +45,8 @@ Requiere Docker Desktop (o cualquier motor compatible con `docker compose`).
 cp .env.example .env              # completar claves y modelos
 docker compose build
 docker compose run --rm asistente asistente doctor --llm
-docker compose up -d              # disponible a partir del hito H1
+docker compose up -d              # http://127.0.0.1:8787
+docker compose run --rm asistente asistente tools
 ```
 
 - La configuración llega desde `.env` (no se copia a la imagen).
@@ -54,7 +59,7 @@ docker compose up -d              # disponible a partir del hito H1
 ```sh
 uv run ruff check .
 uv run pytest            # pruebas sin cuentas reales
-uv run pytest -m eval    # evaluaciones que usan el modelo real
+uv run pytest -m eval    # evaluaciones con el modelo real (Monday sigue simulado)
 ```
 
 Los datos locales (conversaciones, auditoría, caché) van en `data/` y los secretos en `.env` y `secrets/`; ninguno se versiona.

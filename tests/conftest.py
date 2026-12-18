@@ -1,0 +1,54 @@
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from asistente.settings import Settings
+
+ROOT = Path(__file__).resolve().parents[1]
+FAKE_MONDAY = ROOT / "tests" / "fakes" / "fake_monday.py"
+
+
+def write_registry(config_dir: Path, connectors: dict) -> None:
+    (config_dir / "policies").mkdir(parents=True, exist_ok=True)
+    (config_dir / "connectors.yaml").write_text(yaml.safe_dump({"connectors": connectors}))
+
+
+def fake_monday_spec(**overrides) -> dict:
+    spec = {
+        "enabled": True,
+        "zone": "external",
+        "transport": "stdio",
+        "command": sys.executable,
+        "args": [str(FAKE_MONDAY)],
+        "auth": {"type": "env_token", "var": "MONDAY_API_TOKEN", "pass_as": "MONDAY_TOKEN"},
+        "policy": "policies/monday.yaml",
+    }
+    return spec | overrides
+
+
+@pytest.fixture
+def config_dir(tmp_path: Path) -> Path:
+    """Configuración temporal con el servidor Monday falso y la política real de Monday."""
+    cfg = tmp_path / "config"
+    write_registry(cfg, {"monday": fake_monday_spec()})
+    real_policy = ROOT / "config" / "policies" / "monday.yaml"
+    (cfg / "policies" / "monday.yaml").write_text(real_policy.read_text())
+    return cfg
+
+
+@pytest.fixture
+def settings(tmp_path: Path, config_dir: Path) -> Settings:
+    return Settings(
+        _env_file=None,
+        llm_provider="openai",
+        llm_model="fake",
+        llm_model_fast="fake-fast",
+        llm_api_key="k",
+        monday_api_token="tok",
+        config_dir=config_dir,
+        data_dir=tmp_path / "data",
+        database_url=f"sqlite:///{tmp_path / 'data' / 'test.db'}",
+        web_dist=tmp_path / "web",
+    )
