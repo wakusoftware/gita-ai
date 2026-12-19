@@ -35,3 +35,10 @@ connectors:
     args: []
     auth: { type: server_managed_oauth }
     policy: policies/plaud.yaml
+
+  carbonio:
+    enabled: true
+    zone: external            # decisión del dueño (D11): su contenido puede ir a OpenAI
+    transport: native         # conector propio (src/asistente/carbonio), sin MCP
+    auth: { type: carbonio_password }
+    policy: policies/carbonio.yaml

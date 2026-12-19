@@ -5,9 +5,10 @@ Si un conector falla, los demás siguen y el fallo queda en el estado para la in
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -58,6 +59,15 @@ class LoadedConnector:
     tools: list[BaseTool]
 
 
+NativeFactory = Callable[[Settings], Awaitable[Any]]
+
+
+def default_native_factories() -> dict[str, NativeFactory]:
+    from asistente.carbonio.connector import start_carbonio
+
+    return {"carbonio": start_carbonio}
+
+
 def connection_name(spec: ConnectorSpec, account: Account | None) -> str:
     return f"{spec.name}_{account.id}" if account else spec.name
 
@@ -100,7 +110,13 @@ async def _connection(spec: ConnectorSpec, account: Account | None, settings: Se
 class ConnectorManager:
     """Mantiene abiertas las sesiones MCP mientras viva la aplicación."""
 
-    def __init__(self, settings: Settings, model_zone: Zone, exposed: frozenset[Level]):
+    def __init__(
+        self,
+        settings: Settings,
+        model_zone: Zone,
+        exposed: frozenset[Level],
+        native_factories: dict[str, NativeFactory] | None = None,
+    ):
         self._settings = settings
         self._model_zone = model_zone
         self._exposed = exposed
@@ -108,6 +124,8 @@ class ConnectorManager:
         self.loaded: dict[str, LoadedConnector] = {}
         self.status: dict[str, ConnectorStatus] = {}
         self.levels: dict[str, Level] = {}  # nombre expuesto -> nivel en la política
+        self.natives: dict[str, Any] = {}  # conectores nativos en marcha (p. ej. carbonio)
+        self._native_factories = native_factories or default_native_factories()
 
     @property
     def tools(self) -> list[BaseTool]:
@@ -153,13 +171,21 @@ class ConnectorManager:
         check_zone(spec, self._model_zone)
         name = connection_name(spec, account)
         policy = Policy.load(spec.policy)
-        client = MultiServerMCPClient({name: await _connection(spec, account, self._settings)})
-
-        async with AsyncExitStack() as local:
-            session = await local.enter_async_context(client.session(name))
-            all_tools = await load_mcp_tools(session, server_name=name)
-            # Éxito: la sesión pasa a vivir con la aplicación.
-            self._stack.push_async_exit(local.pop_all())
+        if spec.transport == "native":
+            factory = self._native_factories.get(spec.name)
+            if factory is None:
+                raise ValueError(f"No hay conector nativo llamado '{spec.name}'.")
+            native = await factory(self._settings)
+            self._stack.push_async_callback(native.aclose)
+            self.natives[name] = native
+            all_tools = list(native.tools)
+        else:
+            client = MultiServerMCPClient({name: await _connection(spec, account, self._settings)})
+            async with AsyncExitStack() as local:
+                session = await local.enter_async_context(client.session(name))
+                all_tools = await load_mcp_tools(session, server_name=name)
+                # Éxito: la sesión pasa a vivir con la aplicación.
+                self._stack.push_async_exit(local.pop_all())
 
         # La política se aplica sobre el nombre base, igual para todas las cuentas.
         infos = [
@@ -179,6 +205,11 @@ class ConnectorManager:
 
         self.loaded[name] = LoadedConnector(spec, account, policy, allowed)
         detail = f"{len(allowed)} de {len(all_tools)} herramientas expuestas"
+        native = self.natives.get(name)
+        if getattr(native, "client", None) is not None:
+            detail = f"{native.client.email}: {detail}"
+        if getattr(native, "status_note", None):
+            detail = f"{detail}; {native.status_note}"
         if account:
             email = (
                 google_auth_for(spec, account, self._settings).email()

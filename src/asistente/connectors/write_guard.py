@@ -6,7 +6,7 @@ aprobar) y justo antes de ejecutar (la barrera que cuenta, aunque se haya aproba
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool
 
@@ -84,3 +84,25 @@ def item_lookup_via(read_tool: BaseTool) -> ItemLookup:
         return any(str(i.get("id")) == str(item_id) for i in items or [])
 
     return lookup
+
+
+class Checker(Protocol):
+    async def check(self, tool_name: str, args: dict[str, Any]) -> str | None: ...
+
+
+class CompositeGuard:
+    """Une las barreras de cada conector; la primera que rechaza, gana."""
+
+    def __init__(self, checkers: list[Checker], warners: list[Any] | None = None):
+        self._checkers = checkers
+        self._warners = warners or []
+
+    async def check(self, tool_name: str, args: dict[str, Any]) -> str | None:
+        for checker in self._checkers:
+            reason = await checker.check(tool_name, args)
+            if reason:
+                return reason
+        return None
+
+    def warnings(self, tool_name: str, args: dict[str, Any]) -> list[str]:
+        return [w for warner in self._warners for w in warner.warnings(tool_name, args)]

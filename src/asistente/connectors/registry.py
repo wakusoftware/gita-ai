@@ -30,6 +30,12 @@ class ServerManagedOAuth(_Strict):
     type: Literal["server_managed_oauth"]
 
 
+class CarbonioAuth(_Strict):
+    """Usuario y contraseña de Carbonio desde la configuración (6.6)."""
+
+    type: Literal["carbonio_password"]
+
+
 class NoAuth(_Strict):
     """Sin credenciales (servidores simulados en pruebas)."""
 
@@ -37,7 +43,8 @@ class NoAuth(_Strict):
 
 
 Auth = Annotated[
-    EnvTokenAuth | GoogleOAuth | ServerManagedOAuth | NoAuth, Field(discriminator="type")
+    EnvTokenAuth | GoogleOAuth | ServerManagedOAuth | CarbonioAuth | NoAuth,
+    Field(discriminator="type"),
 ]
 
 
@@ -54,7 +61,7 @@ class ConnectorSpec(_Strict):
     name: str
     enabled: bool = True
     zone: Zone
-    transport: Literal["stdio", "http"]
+    transport: Literal["stdio", "http", "native"]  # native: conector propio, sin MCP
     command: str | None = None
     args: list[str] = []
     url: str | None = None

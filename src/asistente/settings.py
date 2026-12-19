@@ -4,6 +4,7 @@ from datetime import time
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +53,12 @@ class Settings(BaseSettings):
 
     # Conectores
     monday_api_token: SecretStr | None = None
+    carbonio_webmail_url: str | None = None
+    carbonio_user_name: str | None = None
+    carbonio_password: SecretStr | None = None
+    # Única carpeta de Files accesible para el asistente (6.6).
+    carbonio_files_root_id: str = "bf229715-787c-4951-85ef-69b1a587b76e"
+    carbonio_min_interval_s: float = 0.5  # espacio mínimo entre llamadas (filtro anti-abuso)
     secrets_dir: Path = Path("./secrets")
     oauth_callback_port: int = 8788  # inicio de sesión de Google (cliente Desktop app)
     calendar_write_enabled: bool = False
@@ -70,8 +77,21 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     web_dist: Path = Path("./web/dist")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_inline_comments(cls, data: Any) -> Any:
+        # Docker Compose toma "VAR=   # comentario" como valor: se trata como vacío.
+        if isinstance(data, dict):
+            return {
+                k: (None if isinstance(v, str) and v.strip().startswith("#") else v)
+                for k, v in data.items()
+            }
+        return data
+
     @model_validator(mode="after")
     def _check_provider(self) -> "Settings":
+        if self.llm_base_url and not self.llm_base_url.startswith(("http://", "https://")):
+            raise ValueError("LLM_BASE_URL debe empezar con http:// o https://.")
         if self.llm_provider is LLMProvider.OPENAI_COMPATIBLE and not self.llm_base_url:
             raise ValueError("LLM_PROVIDER=openai_compatible requiere LLM_BASE_URL.")
         return self

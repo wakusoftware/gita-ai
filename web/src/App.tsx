@@ -338,6 +338,14 @@ const ACTION_LABELS: Record<string, string> = {
   change_item_column_values: "Actualizar asignación",
   create_update: "Comentar en asignación",
   delete_item: "Eliminar asignación (va a la papelera de Monday 30 días)",
+  mail_send: "Enviar correo",
+  mail_reply: "Responder correo",
+  mail_save_draft: "Guardar borrador de correo",
+  files_create_folder: "Crear carpeta en tars",
+  files_upload: "Crear archivo en tars",
+  files_update: "Reemplazar contenido de archivo en tars",
+  files_rename: "Renombrar en tars",
+  files_move: "Mover dentro de tars",
 };
 
 const DESTRUCTIVE = new Set(["delete_item"]);
@@ -454,7 +462,7 @@ function ApprovalCard({
 }
 
 function ActionPreview({ action }: { action: ApprovalAction }) {
-  const { columnValues, body, ...rest } = action.args as Record<string, unknown>;
+  const { columnValues, body, content, ...rest } = action.args as Record<string, unknown>;
   let columns: Record<string, unknown> | null = null;
   if (typeof columnValues === "string") {
     try {
@@ -477,13 +485,21 @@ function ActionPreview({ action }: { action: ApprovalAction }) {
       {action.blocked_reason && (
         <div className="error">No se puede aprobar: {action.blocked_reason}</div>
       )}
+      {(action.warnings ?? []).map((w, i) => (
+        <div key={i} className="warning">
+          ⚠ {w}
+        </div>
+      ))}
       <dl>
         {Object.entries(rest).map(([k, v]) => (
           <Field key={k} name={k} value={v} />
         ))}
         {columns &&
           Object.entries(columns).map(([k, v]) => <Field key={k} name={`columna ${k}`} value={v} />)}
-        {typeof body === "string" && <Field name="comentario" value={body} />}
+        {typeof body === "string" && (
+          <Field name={action.name.startsWith("mail_") ? "cuerpo" : "comentario"} value={body} />
+        )}
+        {typeof content === "string" && <Field name="contenido" value={content} />}
       </dl>
     </div>
   );

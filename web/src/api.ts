@@ -39,6 +39,7 @@ export type ApprovalAction = {
   connector?: string | null;
   allowed: ("approve" | "edit" | "reject")[];
   blocked_reason?: string | null;
+  warnings?: string[];
 };
 
 export type Approval = { interrupt_id: string; actions: ApprovalAction[] };

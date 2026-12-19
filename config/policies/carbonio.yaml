@@ -1,0 +1,22 @@
+# Carbonio (sección 6.6). Conector nativo: correo y Files (solo carpeta tars). Chat fuera de alcance.
+read:
+  - mail_search
+  - mail_read
+  - mail_thread
+  - files_list
+  - files_search
+  - files_read
+
+# Siempre con aprobación. Files solo dentro de tars (barrera).
+write:
+  - mail_send
+  - mail_reply
+  - mail_save_draft
+  - files_create_folder
+  - files_upload
+  - files_update
+  - files_rename
+  - files_move
+
+blocked: []
+# No existen herramientas para reenviar, crear filtros, borrar ni compartir: no se pueden usar.

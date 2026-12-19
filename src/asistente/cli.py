@@ -88,6 +88,34 @@ def _check_data_dir(settings: Settings) -> Check:
         return Check("Carpeta de datos", False, f"no se puede escribir: {exc}")
 
 
+def _check_carbonio(settings: Settings) -> list[Check]:
+    if not settings.carbonio_webmail_url:
+        return []
+    import asyncio
+
+    from asistente.carbonio.client import CarbonioError
+    from asistente.carbonio.connector import start_carbonio
+
+    async def probe() -> list[Check]:
+        try:
+            c = await start_carbonio(settings)
+        except CarbonioError as exc:
+            return [Check("Carbonio", False, str(exc))]
+        try:
+            files_ok = await c.files.is_inside(c.files.root_id)
+            return [
+                Check("Carbonio sesión", True, c.client.email or "ok"),
+                Check("Carbonio correo", c.mail_problem is None, c.mail_problem or "disponible"),
+                Check(
+                    "Carbonio Files (tars)", files_ok, "accesible" if files_ok else "no accesible"
+                ),
+            ]
+        finally:
+            await c.aclose()
+
+    return asyncio.run(probe())
+
+
 def _ping_models(settings: Settings) -> list[Check]:
     from asistente.llm.factory import ModelConfigError, build_chat_model
 
@@ -132,6 +160,7 @@ def doctor(
     if voice:
         checks.append(voice)
     checks.append(_check_data_dir(settings))
+    checks += _check_carbonio(settings)
     if llm:
         checks += _ping_models(settings)
 

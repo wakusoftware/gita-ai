@@ -253,6 +253,9 @@ async def _pending(rt: Runtime, thread_id: str) -> dict | None:
                         "allowed_decisions", ["approve", "edit", "reject"]
                     ),
                     "blocked_reason": reason,
+                    "warnings": rt.guard.warnings(action["name"], action["args"])
+                    if rt.guard
+                    else [],
                 }
             )
         return {"interrupt_id": interrupt.id, "actions": actions}

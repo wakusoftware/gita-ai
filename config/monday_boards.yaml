@@ -37,9 +37,137 @@ boards:
       responsable). Si el usuario no dice responsable, fecha de entrega, prioridad o
       gerencia, pregúntale antes de proponer la creación, o déjalos vacíos si te lo indica.
 
-  - key: proyectos
+  - key: proyectos_gita
     id: 18422522860
     name: Proyectos GITA
     url: https://gerenciainnovacion00s-team.monday.com/boards/18422522860
     writable: false
-    purpose: Fichas de proyecto (fase, riesgo, cronograma, responsable). Solo lectura.
+    purpose: >
+      Iniciativas estratégicas y tácticas de GITA, agrupadas por programa (grupos: Objetivos
+      Semanales, Ideas GITA, Transformación Funcional y Tecnológica, Cooperación Internacional
+      en I+D, Transformación Operativa y Tecnológica, Investigación y Desarrollo, Proyectos
+      Emergentes, Modernización de Infraestructura).
+    columns:
+      color_mm5be4rk: "Fase (status)"
+      color_mm9xmhnd: "Ambiente (status)"
+      multiple_person_mm5bs5yb: "Responsable (people)"
+      color_mm5btw1t: "Prioridad (status)"
+      timerange_mm5bhm1x: "Cronograma (timeline: inicio y fin)"
+      numeric_mm5bkyqz: "Avance de la Fase (%)"
+      numeric_mm5zazr7: "Avance Esperado (%)"
+      color_mm5bnhv5: "Riesgo (status)"
+      numeric_mm5bcby0: "Presupuesto Asignado"
+      dropdown_mm5byzjz: "Programa (dropdown)"
+      text_mm5zxs7q: "Unidad Responsable"
+      text_mm5zwsgs: "Estatus / Acciones (texto libre)"
+      text_mm5zxd8w: "Objetivo"
+      link_mm5etffj: "Enlace Jira"
+
+  - key: proyectos_gsi
+    id: 18424861088
+    name: Proyectos GSI
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18424861088
+    writable: false
+    purpose: >
+      Iniciativas estratégicas y tácticas de GSI. Compara avance real con avance esperado
+      (columna Desvío).
+    columns:
+      color_mm5be4rk: "Fase (status)"
+      multiple_person_mm5bs5yb: "Responsable (people)"
+      text_mm5z2844: "Líder (texto)"
+      color_mm5btw1t: "Prioridad (status)"
+      timerange_mm5bhm1x: "Cronograma (timeline)"
+      numeric_mm5bkyqz: "Avance de la Fase (%)"
+      numeric_mm5z8bh1: "Avance Esperado (%)"
+      formula_mm7vpfth: "Desvío (fórmula: avance real vs esperado)"
+      text_mm5zfrd8: "Tipo"
+      text_mm5zpw0y: "Estatus / Acciones (texto libre)"
+      text_mm89qp7v: "Nivel de acción requerida"
+      text_mm5ztqme: "Objetivo"
+      text_mm5zpyab: "Unidad Responsable"
+      text_mm5zg717: "Subgerencia responsable"
+
+  - key: estrategia_mitigacion
+    id: 18443777522
+    name: Estrategia de mitigación
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18443777522
+    writable: false
+    purpose: >
+      Plan de actividades de mitigación (carpeta Mitigación), por etapas: grupos Planificación,
+      Ejecución y Lanzamiento. Tiene dependencias entre actividades.
+    columns:
+      people0: "Propietario (people)"
+      status: "Estado (status)"
+      color_mm9yrtwx: "Status (status, seguimiento adicional)"
+      cronograma: "Cronograma (timeline)"
+      timerange_mm9y2w7r: "Timeline (timeline)"
+      date_1: "Fecha de finalización"
+      duraci_n: "Duración (días)"
+      dependent_on: "Depende de (dependencia entre elementos)"
+      text_mma23t66: "Depende de (texto)"
+      text_mm9yzm6v: "Capa"
+      text_mm9yxpft: "Tipo de Mitigación"
+      text_mm9yqw1d: "Responsable (texto)"
+      text_mma23jqp: "Unidad GSI"
+      text_mm9ye8db: "Observaciones"
+      numeric_mma2res1: "Esfuerzo utilizado"
+
+  - key: sala_soc
+    id: 18444194450
+    name: Sala SOC
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18444194450
+    writable: false
+    purpose: >
+      Macro-actividades del proyecto Sala SOC (carpeta Mitigación). Para el estado general del
+      proyecto (salud, avance, etapa) consulta también el tablero de portafolio "Sala SOC"
+      (id 18444194456).
+    columns:
+      status: "Estado (status)"
+      color_mma2v210: "Status (status, seguimiento adicional)"
+      cronograma: "Cronograma (timeline)"
+      timerange_mma2cyaq: "Timeline (timeline)"
+      date_1: "Fecha de finalización"
+      duraci_n: "Duración (días)"
+      people0: "Propietario (people)"
+      text_mm9yqw1d: "Responsable (texto)"
+      text_mm9yxpft: "Fase"
+      text_mm9yzm6v: "Capa"
+      text_mm9yef7r: "Unidad GSI"
+      text_mm9y3ark: "Depende de"
+      text_mm9ykys4: "Observaciones"
+
+  - key: sala_soc_portafolio
+    id: 18444194456
+    name: Sala SOC (portafolio)
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18444194456
+    writable: false
+    purpose: Resumen de portafolio del proyecto Sala SOC (un elemento).
+    columns:
+      portfolio_project_owner: "Owner (people)"
+      portfolio_project_rag: "Project Health (RAG: verde/ámbar/rojo)"
+      portfolio_project_progress: "Project Progress (espejo del avance de tareas)"
+      portfolio_project_priority: "Priority"
+      portfolio_project_step: "Stage"
+      portfolio_project_planned_timeline: "Planned Timeline"
+      portfolio_project_actual_timeline: "Actual Timeline"
+      portfolio_project_scope: "Project Description"
+
+  - key: plan_implementacion
+    id: 18437875298
+    name: Plan de Implementación PCO-GSI
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18437875298
+    writable: false
+    purpose: >
+      Plan de implementación PCO-GSI: actividades con líder, entregable, avance real contra
+      esperado y acción subsecuente. Tiene subelementos.
+    columns:
+      person: "People (personas asignadas)"
+      color_mkv6tatz: "Estatus (status)"
+      timerange_mkyp8kx7: "Timeline (timeline)"
+      numeric_mm8m40vy: "Avance Real (%)"
+      numeric_mm8m9jww: "Avance Esperado (%)"
+      text_mm9dyy70: "Líder"
+      text_mm9f57bj: "Entregable"
+      color_mm9fxwx: "Prioridad (status)"
+      text_mm9dxjgn: "Objetivo Fase"
+      text_mm9drffb: "Acción Subsecuente relacionada"

@@ -68,6 +68,15 @@ docker compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calenda
 
 Abre el enlace que aparece, entra con la cuenta correspondiente y acepta. El token queda en `secrets/google/<cuenta>.json` y se renueva solo.
 
+## Carbonio y VPN
+
+El correo de Carbonio (`/service/soap`) lo bloquea la protección del BCV si la conexión sale por una IP de VPN (responde 503; login y Files sí funcionan). Con ExpressVPN, excluye solo la IP del webmail del túnel:
+
+1. ExpressVPN → Settings → VPN Connection → **Split Tunneling** → **Add IP** → `200.35.128.5` (la IP de `webmail.bcv.org.ve`; compruébala con `dscacheutil -q host -a name webmail.bcv.org.ve`).
+2. Verifica con `route -n get 200.35.128.5` que la interfaz sea `en0`, y con `uv run asistente doctor` que "Carbonio correo" esté en verde.
+
+El resto del tráfico sigue por la VPN. Si el panel de estado dice "correo NO disponible", revisa que la IP no haya cambiado.
+
 ## Desarrollo
 
 ```sh

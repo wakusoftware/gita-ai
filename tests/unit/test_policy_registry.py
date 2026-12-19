@@ -89,3 +89,12 @@ def test_missing_token_reported(config_dir, monkeypatch):
     spec = load_registry(config_dir)[0]
     with pytest.raises(MissingCredential, match="MONDAY_API_TOKEN"):
         server_env(spec, Settings(_env_file=None))
+
+
+def test_only_asignaciones_is_writable():
+    from asistente.connectors.monday_boards import load_boards, writable_board_ids
+
+    boards = load_boards(ROOT / "config")
+    assert writable_board_ids(boards) == {18422522869}
+    names = {b.name for b in boards}
+    assert {"Proyectos GITA", "Proyectos GSI", "Estrategia de mitigación", "Sala SOC"} <= names

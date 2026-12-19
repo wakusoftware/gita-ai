@@ -14,7 +14,7 @@ from asistente.connectors.loader import ConnectorManager
 from asistente.connectors.monday_boards import load_boards, writable_board_ids
 from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
-from asistente.connectors.write_guard import WriteGuard, item_lookup_via
+from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.llm.factory import ModelProfile, build_chat_model
 from asistente.settings import Settings
 
@@ -29,7 +29,7 @@ class Runtime:
     connectors: ConnectorManager
     threads: ThreadStore
     audit: AuditStore
-    guard: WriteGuard | None
+    guard: CompositeGuard | None
     agent: object
     _stack: AsyncExitStack
 
@@ -41,6 +41,7 @@ async def start_runtime(
     settings: Settings,
     main: ModelProfile | None = None,
     fast: ModelProfile | None = None,
+    native_factories: dict | None = None,
 ) -> Runtime:
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
@@ -57,7 +58,7 @@ async def start_runtime(
         audit = AuditStore(conn)
         await audit.setup()
 
-        connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS)
+        connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS, native_factories)
         stack.push_async_callback(connectors.aclose)
         await connectors.start(load_registry(settings.config_dir))
 
@@ -82,10 +83,15 @@ async def start_runtime(
     return Runtime(settings, main, connectors, threads, audit, guard, agent, stack)
 
 
-def build_guard(settings: Settings, connectors: ConnectorManager) -> WriteGuard | None:
-    """Barrera de escritura en Monday: solo tableros `writable` de monday_boards.yaml."""
+def build_guard(settings: Settings, connectors: ConnectorManager) -> CompositeGuard:
+    """Barreras de escritura y alcance: Monday (tableros `writable`) y Carbonio (Files en tars)."""
+    checkers, warners = [], []
     reader = connectors.tool("get_board_items_page")
-    if reader is None:
-        return None
-    boards = writable_board_ids(load_boards(settings.config_dir))
-    return WriteGuard(boards, item_lookup_via(reader))
+    if reader is not None:
+        boards = writable_board_ids(load_boards(settings.config_dir))
+        checkers.append(WriteGuard(boards, item_lookup_via(reader)))
+    carbonio = connectors.natives.get("carbonio")
+    if carbonio is not None:
+        checkers.append(carbonio)
+        warners.append(carbonio)
+    return CompositeGuard(checkers, warners)

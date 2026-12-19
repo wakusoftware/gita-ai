@@ -31,3 +31,16 @@ def test_voice_reuses_llm_key_when_provider_is_openai():
     assert s.openai_key == "k"
     s = Settings(_env_file=None, llm_provider="anthropic", llm_api_key="k")
     assert s.openai_key is None
+
+
+def test_inline_comment_values_are_treated_as_empty():
+    s = Settings(_env_file=None, llm_base_url="# solo para openai_compatible (Fase 2)")
+    assert s.llm_base_url is None
+
+
+def test_base_url_must_be_http():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="LLM_BASE_URL"):
+        Settings(_env_file=None, llm_base_url="llm.local")

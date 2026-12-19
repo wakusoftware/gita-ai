@@ -138,3 +138,4 @@ code, pre { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-
 .approval-buttons button:disabled { opacity: 0.4; cursor: default; }
 .approval.destructive { border-color: var(--bad); background: rgba(248, 81, 73, 0.07); }
 .approval.destructive .approval-title { color: var(--bad); }
+.warning { color: var(--warn); margin-top: 4px; font-weight: 600; }
