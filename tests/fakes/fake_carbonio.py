@@ -134,8 +134,41 @@ class FakeCarbonio:
         },
     }
 
+    # 2026-12-18 14:00Z = 10:00 -04:00: el mismo Comité que está en las dos cuentas de Google.
+    APPOINTMENTS = [
+        {
+            "name": "Comité de tecnología",
+            "dur": 3600000,
+            "allDay": False,
+            "ptst": "AC",
+            "inst": [{"s": 1797602400000}],
+        },
+        {
+            "name": "Despacho con la Presidencia",
+            "dur": 1800000,
+            "allDay": False,
+            "loc": "Piso 8",
+            "ptst": "NE",
+            "inst": [{"s": 1797616800000}],
+        },
+    ]
+
     def soap(self, name: str, payload: dict) -> httpx.Response:
         body = payload["Body"][name]
+        if name == "GetFolderRequest":
+            return _soap(
+                name,
+                {
+                    "folder": [
+                        {
+                            "id": "1",
+                            "folder": [{"id": "10", "view": "appointment", "name": "Calendar"}],
+                        }
+                    ]
+                },
+            )
+        if name == "SearchRequest" and body.get("types") == "appointment":
+            return _soap(name, {"appt": self.APPOINTMENTS})
         if name == "SearchRequest":
             msgs = [{k: v for k, v in m.items() if k != "mp"} for m in self.MESSAGES.values()]
             return _soap(name, {"m": msgs[: body.get("limit", 10)]})

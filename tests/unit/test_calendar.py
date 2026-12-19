@@ -146,3 +146,37 @@ def test_email_from_id_token():
 
     payload = base64.urlsafe_b64encode(json.dumps({"email": "a@gmail.com"}).encode()).rstrip(b"=")
     assert _email_from_id_token(f"h.{payload.decode()}.s") == "a@gmail.com"
+
+
+async def test_single_calendar_with_google_and_carbonio(calendar_settings):
+    from asistente.carbonio.calendar import CarbonioCalendar
+    from asistente.carbonio.client import CarbonioClient
+    from tests.fakes.fake_carbonio import FakeCarbonio
+
+    client = CarbonioClient(
+        "https://carbonio.test",
+        "dboza@bcv.org.ve",
+        "clave",
+        0,
+        transport=FakeCarbonio().transport(),
+    )
+    carbonio = CarbonioCalendar(client, "America/Caracas")
+    manager = await start(calendar_settings)
+    try:
+        tool = build_agenda_tool(manager, extra_sources=[("Carbonio", carbonio.events)])
+        out = json.loads(
+            await tool.ainvoke(
+                {"start_time": "2026-12-18T00:00:00-04:00", "end_time": "2026-12-19T00:00:00-04:00"}
+            )
+        )
+        titles = [e["summary"] for e in out["eventos"]]
+        assert titles.count("Comité de tecnología") == 1  # mismo evento en 3 fuentes, una vez
+        comite = next(e for e in out["eventos"] if e["summary"] == "Comité de tecnología")
+        assert comite["cuentas"] == ["Personal", "Agenda de la asistente", "Carbonio"]
+        assert "Despacho con la Presidencia" in titles
+        assert out["cuentas_consultadas"] == ["Personal", "Agenda de la asistente", "Carbonio"]
+        starts = [e["start"].get("dateTime") for e in out["eventos"]]
+        assert starts == sorted(starts, key=lambda s: s[:16])  # orden cronológico
+    finally:
+        await manager.aclose()
+        await client.aclose()

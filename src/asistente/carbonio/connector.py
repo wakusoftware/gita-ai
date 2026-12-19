@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import httpx
 from langchain_core.tools import BaseTool
 
+from asistente.carbonio.calendar import CarbonioCalendar
 from asistente.carbonio.client import CarbonioClient
 from asistente.carbonio.files import ScopedFiles
 from asistente.carbonio.mail import Mail
@@ -29,6 +30,7 @@ class CarbonioConnector:
     files: ScopedFiles
     mail: Mail
     tools: list[BaseTool]
+    calendar: CarbonioCalendar | None = None  # fuente de la agenda única, sin herramienta propia
     mail_problem: str | None = None  # None = correo disponible
 
     @property
@@ -87,7 +89,13 @@ async def start_carbonio(
         raise
     files = ScopedFiles(client, settings.carbonio_files_root_id)
     mail = Mail(client)
-    connector = CarbonioConnector(client, files, mail, build_carbonio_tools(mail, files))
+    connector = CarbonioConnector(
+        client,
+        files,
+        mail,
+        build_carbonio_tools(mail, files),
+        calendar=CarbonioCalendar(client, settings.timezone),
+    )
     # Files funciona aunque el correo esté bloqueado: se informa, no se detiene el conector.
     connector.mail_problem = await mail.health()
     return connector

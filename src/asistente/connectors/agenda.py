@@ -6,6 +6,8 @@ o mismo título, inicio y fin) e indica la cuenta de origen de cada evento.
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
@@ -66,11 +68,24 @@ def _end(e: dict) -> str:
     return _when(e.get("end") or e.get("endTime"))
 
 
+def _norm_time(value: str) -> str:
+    """Misma hora escrita distinto (Google con -04:00, Carbonio en otra zona) → UTC."""
+    if "T" not in value:
+        return value  # fecha de día completo
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if dt.tzinfo is None:
+        return dt.isoformat()
+    return dt.astimezone(UTC).isoformat()
+
+
 def dedup_key(event: dict) -> tuple:
-    uid = event.get("iCalUID") or event.get("icalUid") or event.get("iCalUid")
-    if uid:
-        return ("uid", uid)
-    return ("fallback", event.get("summary") or event.get("title"), _start(event), _end(event))
+    # Google no entrega iCalUID en list_events: se compara título, inicio y fin normalizados,
+    # que sirve igual entre Google y Carbonio.
+    title = " ".join(str(event.get("summary") or event.get("title") or "").lower().split())
+    return (title, _norm_time(_start(event)), _norm_time(_end(event)))
 
 
 def merge_events(per_account: dict[str, list[dict]]) -> list[dict]:
@@ -83,16 +98,28 @@ def merge_events(per_account: dict[str, list[dict]]) -> list[dict]:
                     merged[key]["cuentas"].append(label)
             else:
                 merged[key] = {**event, "cuentas": [label]}
-    return sorted(merged.values(), key=_start)
+    return sorted(merged.values(), key=lambda e: _norm_time(_start(e)))
 
 
 def _list_events_tool(conn: LoadedConnector) -> BaseTool | None:
     return next((t for t in conn.tools if t.name.endswith("__list_events")), None)
 
 
-def build_agenda_tool(manager: ConnectorManager, spec_name: str = "calendar") -> BaseTool | None:
+ExtraSource = tuple[str, Callable[[str, str], Awaitable[list[dict]]]]
+
+
+def build_agenda_tool(
+    manager: ConnectorManager,
+    spec_name: str = "calendar",
+    extra_sources: list[ExtraSource] | None = None,
+) -> BaseTool | None:
+    """Agenda única: cuentas de Google + otras fuentes (p. ej. el calendario de Carbonio)."""
     accounts = [c for c in manager.accounts_of(spec_name) if _list_events_tool(c)]
-    if not accounts:
+    extras = list(extra_sources or [])
+    carbonio = manager.natives.get("carbonio")
+    if carbonio is not None and getattr(carbonio, "calendar", None) is not None:
+        extras.append(("Carbonio", carbonio.calendar.events))
+    if not accounts and not extras:
         return None
 
     async def fetch_calendar(conn: LoadedConnector, calendar_id: str, args: AgendaArgs):
@@ -136,9 +163,18 @@ def build_agenda_tool(manager: ConnectorManager, spec_name: str = "calendar") ->
             return label, {"error": f"{type(exc).__name__}: {exc}"[:300]}
         return label, [e for events in lists for e in events]
 
+    async def fetch_extra(source: ExtraSource, args: AgendaArgs) -> tuple[str, Any]:
+        label, events = source
+        try:
+            return label, await events(args.start_time, args.end_time)
+        except Exception as exc:  # noqa: BLE001 - una fuente caída no anula las otras
+            return label, {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
     async def agenda(start_time: str, end_time: str, time_zone: str | None = None) -> str:
         args = AgendaArgs(start_time=start_time, end_time=end_time, time_zone=time_zone)
-        results = await asyncio.gather(*(fetch(c, args) for c in accounts))
+        results = await asyncio.gather(
+            *(fetch(c, args) for c in accounts), *(fetch_extra(s, args) for s in extras)
+        )
         ok = {label: r for label, r in results if isinstance(r, list)}
         problems = {label: r for label, r in results if not isinstance(r, list)}
         return json.dumps(
@@ -155,10 +191,10 @@ def build_agenda_tool(manager: ConnectorManager, spec_name: str = "calendar") ->
         coroutine=agenda,
         name=TOOL_NAME,
         description=(
-            "Agenda unificada de todas las cuentas de Google Calendar del usuario "
-            f"({', '.join(c.account.label for c in accounts)}), sin duplicados y con la cuenta "
-            "de origen de cada evento. Úsala para cualquier pregunta de agenda, disponibilidad, "
-            "huecos o solapamientos."
+            "Agenda única del usuario: junta todos sus calendarios "
+            f"({', '.join([c.account.label for c in accounts] + [label for label, _ in extras])}), "
+            "sin duplicados y con el origen de cada evento. Úsala para cualquier pregunta de "
+            "agenda, disponibilidad, huecos o solapamientos."
         ),
         args_schema=AgendaArgs,
     )
