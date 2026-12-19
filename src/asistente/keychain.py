@@ -19,7 +19,30 @@ SECRET_VARS = (
     "CARBONIO_USER_NAME",
     "CARBONIO_PASSWORD",
     "GOOGLE_TOKEN_KEY",
+    "PRIVACY_LLM_API_KEY",
 )
+# Claves que genera el propio asistente (no vienen de ningún proveedor).
+GENERATED = ("GOOGLE_TOKEN_KEY", "PRIVACY_LLM_API_KEY")
+
+
+def _new_value(var: str) -> str:
+    if var == "GOOGLE_TOKEN_KEY":
+        from asistente.connectors.sealed import new_key
+
+        return new_key()
+    import secrets
+
+    return secrets.token_urlsafe(32)
+
+
+def ensure_generated() -> list[str]:
+    """Crea en el Llavero las claves internas que falten. Devuelve las creadas."""
+    created = []
+    for var in GENERATED:
+        if not get(var):
+            put(var, _new_value(var))
+            created.append(var)
+    return created
 
 
 def available() -> bool:
@@ -71,8 +94,6 @@ def import_from_env(env_path: Path) -> tuple[list[str], list[str]]:
 
     Devuelve (importados, ya_vacíos). Si una verificación falla, no se toca .env.
     """
-    from asistente.connectors.sealed import new_key
-
     lines = env_path.read_text(encoding="utf-8").splitlines()
     found: dict[str, str] = {}
     for line in lines:
@@ -80,8 +101,9 @@ def import_from_env(env_path: Path) -> tuple[list[str], list[str]]:
         if m and m["name"] in SECRET_VARS and _value(m["value"]):
             found[m["name"]] = _value(m["value"])
 
-    if not get("GOOGLE_TOKEN_KEY") and "GOOGLE_TOKEN_KEY" not in found:
-        found["GOOGLE_TOKEN_KEY"] = new_key()
+    for var in GENERATED:
+        if not get(var) and var not in found:
+            found[var] = _new_value(var)
 
     for var, value in found.items():
         put(var, value)

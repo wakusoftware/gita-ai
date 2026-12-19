@@ -6,6 +6,10 @@ services:
     environment:
       APP_HOST: 0.0.0.0
       APP_PORT: 8787          # puerto interno fijo; el externo sale de APP_PORT en .env
+      # Qwen local (privacidad, 11.2) corre nativo en la Mac, no en el contenedor.
+      PRIVACY_LLM_URL: http://host.docker.internal:8790
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # Solo accesible desde este equipo (sección 11.4 de la especificación).
       - "127.0.0.1:${APP_PORT:-8787}:8787"
@@ -23,6 +27,7 @@ services:
       - { source: carbonio_user_name, uid: "1000", mode: 0400 }
       - { source: carbonio_password, uid: "1000", mode: 0400 }
       - { source: google_token_key, uid: "1000", mode: 0400 }
+      - { source: privacy_llm_api_key, uid: "1000", mode: 0400 }
 
 secrets:
   llm_api_key: { environment: LLM_API_KEY }
@@ -31,4 +36,5 @@ secrets:
   carbonio_user_name: { environment: CARBONIO_USER_NAME }
   carbonio_password: { environment: CARBONIO_PASSWORD }
   google_token_key: { environment: GOOGLE_TOKEN_KEY }
+  privacy_llm_api_key: { environment: PRIVACY_LLM_API_KEY }
 

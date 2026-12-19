@@ -13,6 +13,7 @@ import {
   type ChatEvent,
   type Decision,
   type PendingApproval,
+  type PrivacyStatus,
   type Status,
   type StoredMessage,
   type Thread,
@@ -297,6 +298,7 @@ function StatusPanel({ status, error }: { status: Status | null; error: string |
         <span className="dot ok" />
         Modelo: {status.model.name}
       </div>
+      {status.privacy && <PrivacyRow p={status.privacy} />}
       {status.connectors.map((c) => (
         <div key={c.name} className="row" title={c.detail}>
           <span className={c.state === "ok" ? "dot ok" : c.state === "error" ? "dot bad" : "dot off"} />
@@ -304,6 +306,29 @@ function StatusPanel({ status, error }: { status: Status | null; error: string |
           <span className="muted"> — {c.state === "disabled" ? "pendiente" : c.detail}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function PrivacyRow({ p }: { p: PrivacyStatus }) {
+  if (!p.enabled)
+    return (
+      <div className="row">
+        <span className="dot off" />
+        Privacidad<span className="muted"> — desactivada</span>
+      </div>
+    );
+  const healthy = p.detector === "spacy" || (p.ok && !p.degraded);
+  const detail =
+    p.detector === "spacy"
+      ? "spaCy"
+      : healthy
+        ? `${p.model} local${p.latencia_ms ? ` · ${p.latencia_ms} ms` : ""}`
+        : "degradada: Qwen no responde, se usa spaCy";
+  return (
+    <div className="row" title={p.error ?? detail}>
+      <span className={healthy ? "dot ok" : "dot bad"} />
+      Privacidad<span className="muted"> — {detail}</span>
     </div>
   );
 }

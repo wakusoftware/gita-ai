@@ -20,6 +20,8 @@ from langchain_core.tools import BaseTool
 from langgraph.types import Checkpointer
 
 from asistente.connectors.monday_boards import load_boards, render_boards
+from asistente.privacy.engine import PrivacyEngine
+from asistente.privacy.middleware import PseudonymizationMiddleware, private_model
 from asistente.settings import Settings
 
 SCREEN_FORMAT = (
@@ -112,14 +114,21 @@ def build_agent(
     checkpointer: Checkpointer,
     approval_tools: list[str] | None = None,
     tool_middleware: list[AgentMiddleware] | None = None,
+    privacy: PrivacyEngine | None = None,
 ):
     @dynamic_prompt
     def system_prompt(request: ModelRequest) -> str:
         # Fecha, hora y perfil se recalculan en cada llamada al modelo.
         return render_system_prompt(settings)
 
-    middleware: list[AgentMiddleware] = [
-        system_prompt,
+    if privacy is not None and privacy.enabled:
+        # Usos internos del modelo rápido (resúmenes, tope de resultados) también seudonimizados.
+        fast_model = private_model(fast_model, privacy)
+    middleware: list[AgentMiddleware] = [system_prompt]
+    if privacy is not None and privacy.enabled:
+        # Después del prompt dinámico: también el prompt de sistema sale seudonimizado (11.2).
+        middleware.append(PseudonymizationMiddleware(privacy))
+    middleware += [
         SummarizationMiddleware(
             model=fast_model,
             trigger=("tokens", CONTEXT_TRIGGER_TOKENS),

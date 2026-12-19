@@ -16,6 +16,8 @@ from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.llm.factory import ModelProfile, build_chat_model
+from asistente.privacy.calc import build_calc_tool
+from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.settings import Settings
 
 # Las herramientas `write` se exponen siempre detrás de una aprobación (7.4).
@@ -30,6 +32,7 @@ class Runtime:
     threads: ThreadStore
     audit: AuditStore
     guard: CompositeGuard | None
+    privacy: PrivacyEngine
     agent: object
     _stack: AsyncExitStack
 
@@ -42,6 +45,7 @@ async def start_runtime(
     main: ModelProfile | None = None,
     fast: ModelProfile | None = None,
     native_factories: dict | None = None,
+    privacy_transport=None,
 ) -> Runtime:
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
@@ -68,6 +72,12 @@ async def start_runtime(
             # Una sola agenda (D12): el modelo no ve el listado por cuenta, solo la vista unificada.
             tools = [t for t in tools if not t.name.endswith("__list_events")] + [agenda]
         guard = build_guard(settings, connectors)
+        privacy = build_privacy(settings, privacy_transport)
+        if hasattr(privacy.detector, "aclose"):
+            stack.push_async_callback(privacy.detector.aclose)
+            await privacy.detector.health()
+        if privacy.enabled:
+            tools.append(build_calc_tool())
         agent = build_agent(
             settings,
             main.model,
@@ -76,11 +86,12 @@ async def start_runtime(
             checkpointer,
             approval_tools=connectors.write_tools(),
             tool_middleware=[GuardAndAudit(audit, guard, connectors.connector_of)],
+            privacy=privacy,
         )
     except BaseException:
         await stack.aclose()
         raise
-    return Runtime(settings, main, connectors, threads, audit, guard, agent, stack)
+    return Runtime(settings, main, connectors, threads, audit, guard, privacy, agent, stack)
 
 
 def build_guard(settings: Settings, connectors: ConnectorManager) -> CompositeGuard:

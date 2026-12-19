@@ -1,8 +1,9 @@
 # Asistente ejecutivo de IA (estilo "Jarvis") — Especificación de desarrollo
 
-- **Versión:** 0.6 (en construcción: H0, H1, H2 y H2b cerrados)
+- **Versión:** 0.7 (en construcción: H0 a H3b cerrados; H3c en revisión)
 - **Fecha:** 2026-12-19
 - **Cambio en 0.2:** de Google se usa solo Calendar; el correo está en Carbonio, de acceso interno, y pasa a la Fase 2
+- **Cambios en 0.7:** privacidad frente al proveedor del modelo: seudonimización reversible de personas, organizaciones, nombres internos, la identidad del dueño, contactos, documentos de identidad, cuentas y montos (sección 11.2, D18); herramienta `calcular` sobre montos ocultos; embeddings locales; voz con respuestas genéricas
 - **Cambios en 0.6 (cont.):** gestión de secretos sin `.env` en texto plano (sección 11.1, D17)
 - **Cambios en 0.6:** **Carbonio (correo, chat y archivos) entra a la Fase 1** con autorización del dueño para enviar su contenido a OpenAI (D11); se agregan **orquestación multi-agente, memoria persistente con búsqueda semántica (Postgres + pgvector), tareas de larga duración (hasta 24 h) y sandbox de código** (sección 7.5 a 7.8); la voz pasa a **GPT-Live 1.2 con delegación al backend** (sección 8); plan de hitos reordenado (sección 13)
 - **Cambios en 0.5:** aprobaciones y auditoría adelantadas antes de Plaud; escritura en Monday solo en el tablero **Asignaciones** (crear, actualizar, comentar), con aprobación (6.2.1)
@@ -77,6 +78,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | D14 | Memoria de largo plazo | **Decidido (0.6):** Mem0 OSS sobre pgvector, con revisión de lo que se guarda (7.6). `data/perfil.md` se mantiene como memoria editable a mano | Sección 7.6 |
 | D15 | Orquestación | **Decidido (0.6):** multi-agente propio con LangGraph (supervisor + subagentes por dominio), no la orquestación multi-agente de OpenAI, para no atar el razonamiento a un proveedor (Fase 2 usa modelo local) | Sección 7.5 |
 | D17 | Secretos | **Decidido (0.6):** ningún secreto en texto plano en disco. Se guardan en el **Llavero de macOS** (decidido el 2026-12-19) y se entregan al contenedor como *Docker secrets* en memoria, nunca como variables de entorno. En la Fase 2, el gestor de secretos del banco | Sección 11.1 |
+| D18 | Privacidad frente al modelo | **Decidido el 2026-12-19:** se sigue usando OpenAI, con (A) proyecto con *Zero Data Retention* (a gestionar por el dueño), (B) minimización en herramientas y (C) **seudonimización reversible local** de todo lo que sale hacia el modelo, con Qwen3.5-4B local en llama.cpp (borrador 0.8B) como detector y spaCy de respaldo. Se ocultan personas (incluido el dueño), organizaciones e instituciones, nombres internos, correos, teléfonos, cédulas, RIF, cuentas y montos | Sección 11.2, `config/privacy.yaml`, `PRIVACY_ENABLED` |
 | D16 | Tareas largas y sandbox | **Decidido (0.6):** tareas en segundo plano de hasta 24 h gestionadas por el backend (LangGraph durable) y sandbox de código autoalojado (OpenSandbox) sin salida a internet | Secciones 7.7 y 7.8 |
 | D12 | Varias agendas | **Decidido:** dos cuentas de Gmail, `personal` (del dueño) y `asistente` (la que maneja su asistente ejecutiva), cada una con su propio inicio de sesión. El diseño admite N cuentas | `config/connectors.yaml`, sección 6.3.1 |
 
@@ -700,6 +702,43 @@ API del backend (mínima):
 
 **Fase 2:** los secretos pasan al gestor del banco (por ejemplo, Vault o los *secrets* de OpenShift), con credenciales de corta duración e identidad de carga de trabajo, sin intervención manual.
 
+### 11.2 Privacidad frente al proveedor del modelo (D18)
+
+**Objetivo:** usar OpenAI sin entregarle en claro **quién** y **cuánto**. **Límite:** el modelo necesita el *sentido* de lo que lee para razonar; lo que se oculta no lo puede usar (por eso existe `calcular`).
+
+**Capas:**
+1. **Plataforma:** proyecto de OpenAI con *Zero Data Retention* (y residencia de datos si aplica al modelo). Es contractual; el dueño lo solicita.
+2. **Minimización:** las herramientas devuelven solo lo necesario (extractos antes que cuerpos completos; Files solo en `tars`; tope de resultados).
+3. **Seudonimización reversible** (`src/asistente/privacy/`):
+   - **Qué se oculta:** personas (`PERSONA_n`), el propio dueño (`USUARIO`, `CORREO_USUARIO_n`), organizaciones e instituciones (`ORG_n`), sistemas y proyectos internos (`INTERNO_n`), correos, teléfonos, cédulas, RIF, cuentas y montos.
+   - **Cómo se detecta:** listas de `config/privacy.yaml` (dueño, organizaciones, nombres internos, excepciones); reglas propias (correo, cédula `V-12.345.678`, RIF, cuenta de 20 dígitos, teléfonos venezolanos, montos en Bs./USD/EUR con escalas "MM"); y un **detector local de entidades**: **Qwen3.5-4B Q8_0 en llama.cpp, con Qwen3.5-0.8B como borrador** (decodificación especulativa). Lo decidió el dueño el 2026-12-19 y se eligió por benchmark (`scripts/bench_qwen.py`, sección siguiente). Detecta personas, organizaciones, nombres internos y montos escritos en palabras.
+     - Corre como `llama-server` **nativo en la Mac** (Metal), en `127.0.0.1:8790` y con clave del Llavero. El contenedor lo alcanza por `host.docker.internal`, porque Docker no tiene GPU ni memoria suficiente. Lo arranca `asistente up`.
+     - Qwen **solo detecta**: devuelve JSON forzado por gramática, cada entidad debe aparecer literalmente en el texto (si no, se descarta como alucinación) y pasa los mismos filtros (nombres propios, excepciones). El reemplazo por fichas y la restauración siguen siendo deterministas (bóveda), así el modelo local nunca reescribe datos.
+     - Se detecta primero en todos los mensajes, en paralelo y con caché por texto, y luego se reemplaza. Un nombre visto en un mensaje queda oculto en todos.
+     - **Elección del modelo** (M5 Pro, 2026-12-19; corpus de 38 textos tipo BCV más 25 correos sintéticos):
+
+       | Configuración | Ocultos | ms/texto | 25 correos |
+       |---|---|---|---|
+       | 9B Q8_0 | 100 % | 1750 | 10,9 s |
+       | 9B Q4_K_M + borrador 0.8B | 100 % | 1182 | 6,1 s |
+       | **4B Q8_0 + borrador 0.8B** | **100 %** | **801** | **4,5 s** |
+       | 2B Q8_0 | 89,6 % | 545 | 2,4 s |
+       | spaCy | 83 % | 22 | — |
+
+       Con 2B se escapan demasiados datos. La versión BF16 del 9B pesa el doble que Q8_0, así que sería más lenta. La especulación por n-gramas no mejora la latencia.
+     - **Respaldo:** si Qwen no responde o falla, se usa spaCy (`es_core_news_md`) y el panel avisa "privacidad degradada". Con `detector: spacy` en `config/privacy.yaml` se usa solo spaCy.
+     - El texto fijo del prompt de sistema solo pasa por listas y reglas.
+   - **Dónde se aplica:** *middleware* sobre cada llamada del agente (mensajes, resultados de herramientas, argumentos de llamadas y prompt) y un modelo envuelto para los usos internos (resúmenes y tope de resultados). La respuesta se restaura antes de la barrera, la tarjeta de aprobación y la ejecución; el streaming se restaura en el backend aunque una ficha llegue partida.
+   - **Tabla de equivalencias:** por conversación, **solo en memoria**; el estado guarda valores reales y el historial se vuelve a seudonimizar en cada llamada con numeración estable. Nunca se escribe en disco.
+   - **`calcular`:** el modelo opera con fichas de montos; la operación se ejecuta localmente con los valores reales y el resultado vuelve oculto.
+   - **Herramientas de inspección:** `asistente privacy preview "texto"` muestra lo que recibiría el modelo; `PRIVACY_ENABLED=false` desactiva la capa para comparar calidad.
+4. **Embeddings (H4):** se calculan con un modelo local; no se envían textos en claro a OpenAI para indexar.
+5. **Voz (H7):** el audio del usuario va a OpenAI sin seudonimizar (límite conocido). Las respuestas habladas son genéricas, sin nombres ni cifras; el detalle aparece solo en pantalla.
+
+**Verificación:** una evaluación de detección (corpus tipo BCV: recall de lo sembrado, conservación de términos comunes y latencia, Qwen frente a spaCy) y una evaluación con el modelo real captura el cuerpo de cada petición HTTP a OpenAI y exige que ninguno de los datos sembrados (nombres, correos, identidad del dueño, montos) aparezca, a la vez que comprueba que el usuario ve los valores reales.
+
+**Evaluado y descartado por ahora:** delegación con un modelo local (PAPILLON), privacidad diferencial sobre texto (InferDPT) y detectores pesados en Python (GLiNER, más de 1 GB de dependencias). La delegación completa se reevalúa con el modelo local del banco.
+
 ---
 
 ## 12. Configuración
@@ -779,6 +818,7 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H2b | Aprobaciones, auditoría, escritura en Asignaciones y tableros de solo lectura | **Cerrado**: crear, actualizar, comentar y eliminar en Asignaciones solo con aprobación; todo auditado |
 | H3 | **Carbonio** (6.6): correo en lectura y envío con aprobación; Files solo en la carpeta `tars` | Buscar y resumir correos; leer y modificar solo dentro de `tars`; un envío o modificación solo ocurre tras aprobar; inyección por correo probada |
 | H3b | **Secretos** (11.1): gestor con Touch ID, lanzador, Docker secrets, tokens de Google cifrados, procedimiento de revocación | `.env` sin secretos; `docker inspect` no muestra ninguno; detener el asistente no deja secretos en disco |
+| H3c | **Privacidad frente al modelo** (11.2): seudonimización reversible con Qwen local (llama.cpp) como detector y spaCy de respaldo, `calcular`, inspección y evaluaciones de detección y de fuga | Cero datos sembrados en las peticiones a OpenAI; respuestas con valores reales; sin pérdida de calidad apreciable en los casos de uso |
 | H4 | **Postgres + pgvector y memoria** (7.6): migración desde SQLite, Mem0, indexación de correos, documentos y minutas | Recuerda preferencias entre conversaciones; búsqueda semántica con enlace a la fuente; recuerdos visibles y borrables |
 | H5 | Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06; CU-01 combina todas las fuentes |
 | H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7) y **sandbox** (7.8) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; todo auditado |

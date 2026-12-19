@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from asistente.api.runtime import Runtime, start_runtime
 from asistente.audit.store import AuditRow, args_summary
 from asistente.audit.store import now as audit_now
+from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -83,7 +84,15 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
 
     @app.get("/api/status", dependencies=auth)
     async def status(rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        detector = rt.privacy.detector
+        if (
+            rt.privacy.enabled
+            and hasattr(detector, "health")
+            and (not detector.ok or detector.degraded)
+        ):
+            await detector.health()  # vuelve a probar si Qwen estaba caído
         return {
+            "privacy": rt.privacy.status(),
             "assistant": settings.assistant_name,
             "model": {"provider": rt.main.provider.value, "name": rt.main.name},
             "connectors": [
@@ -213,13 +222,16 @@ def _config(thread_id: str) -> dict:
 
 async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> AsyncIterator:
     stream = rt.agent.astream(turn, _config(thread_id), stream_mode=["messages", "updates"])
+    # El texto del modelo llega seudonimizado (11.2): se restaura antes de mostrarlo.
+    restore = StreamRehydrator(rt.privacy.vault(thread_id))
     async for mode, data in stream:
         if mode == "messages":
             chunk, meta = data
             # Fragmentos (streaming) o mensaje completo (modelos sin streaming).
             if isinstance(chunk, AIMessage) and meta.get("langgraph_node") == "model":
-                if chunk.text:
-                    yield ServerSentEvent(event="token", data={"text": chunk.text})
+                text = restore.feed(chunk.text) if chunk.text else ""
+                if text:
+                    yield ServerSentEvent(event="token", data={"text": text})
             elif isinstance(chunk, ToolMessage):
                 yield ServerSentEvent(event="tool_end", data=_tool_end(chunk))
         elif mode == "updates":
@@ -228,6 +240,9 @@ async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> Asy
             for call in _tool_calls(data):
                 connector = rt.connectors.connector_of(call["name"])
                 yield ServerSentEvent(event="tool_start", data=call | {"connector": connector})
+    tail = restore.flush()
+    if tail:
+        yield ServerSentEvent(event="token", data={"text": tail})
     approval = await _pending(rt, thread_id)
     if approval:
         yield ServerSentEvent(event="approval", data=approval)

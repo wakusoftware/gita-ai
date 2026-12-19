@@ -25,8 +25,19 @@ export type ConnectorStatus = {
   unclassified: string[];
 };
 
+export type PrivacyStatus = {
+  enabled: boolean;
+  detector: "qwen" | "spacy";
+  model: string;
+  ok: boolean;
+  degraded: boolean;
+  latencia_ms?: number | null;
+  error?: string | null;
+};
+
 export type Status = {
   assistant: string;
+  privacy?: PrivacyStatus;
   model: { provider: string; name: string };
   connectors: ConnectorStatus[];
 };

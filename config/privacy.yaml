@@ -1,0 +1,75 @@
+# Privacidad frente al proveedor del modelo (especificación 11.2, D18).
+# Lo que se detecta se reemplaza por fichas (PERSONA_3, ORG_2, MONTO_5…) antes de enviarlo
+# a OpenAI, y se restaura al volver. La tabla de equivalencias vive solo en memoria.
+
+enabled: true
+
+# Quién detecta los nombres, organizaciones y nombres internos a ocultar:
+#   qwen  → modelo local en llama.cpp (llama-server nativo en la Mac, con Metal). Si no
+#           responde, se usa spaCy automáticamente y el panel avisa "privacidad degradada".
+#   spacy → solo spaCy (es_core_news_md).
+# Correos, teléfonos, cédulas, RIF, cuentas y montos con cifras van siempre por reglas.
+detector: qwen
+qwen:
+  # Elegido por benchmark (2026-12-19, scripts/bench_qwen.py): 4B Q8_0 + borrador 0.8B oculta lo
+  # mismo que 9B Q8_0 (100 % del corpus) con menos de la mitad de latencia.
+  model: qwen3.5-4b
+  file: Qwen3.5-4B-Q8_0.gguf
+  download_url: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q8_0.gguf
+  draft:              # decodificación especulativa: misma salida, ~2 veces más rápida
+    file: Qwen3.5-0.8B-Q8_0.gguf
+    download_url: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q8_0.gguf
+    max_tokens: 8
+  models_dir: ~/Library/Caches/gita-ai/models
+  port: 8790          # PRIVACY_LLM_URL debe apuntar a este puerto
+  ctx: 16384          # repartido entre los slots paralelos
+  parallel: 4
+  timeout_s: 60       # por trozo; pasado ese tiempo, respaldo con spaCy
+  chunk_chars: 2000
+
+# Identidad del dueño: se reemplaza por USUARIO (nombres) y CORREO_USUARIO_n (correos).
+owner:
+  names: ["Daniel Boza", "Daniel Boza Medina"]
+  emails: ["dboza@bcv.org.ve", "danielbm87@gmail.com", "gerenciainnovacion00@gmail.com"]
+  # Formas cortas con que te nombran (en saludos, por ejemplo). También pasan a USUARIO.
+  aliases: ["Daniel", "Boza"]
+
+# Instituciones, proveedores y terceros conocidos (se ocultan siempre como ORG_n).
+organizations:
+  - BCV
+  - Banco Central de Venezuela
+  - Banco de España
+  - FMI
+  - Estratek
+  - Oracle
+  - 3Dlink
+  - TCS
+  - ACSI
+  - Spectro Cloud
+  - Tranzaxis
+  - Regnology
+  - Neatready
+  - CCE
+
+# Sistemas y proyectos internos (se ocultan siempre como INTERNO_n). Agrega aquí los tuyos.
+internal_names:
+  - Sala SOC
+  - Agentes IA Alta Gerencia
+  - Bolívar Digital
+  - Plan de Implementación PCO-GSI
+
+# Nunca se ocultan (el modelo los necesita y no identifican a nadie).
+allow:
+  - Tars
+  - Monday
+  - Carbonio
+  - Google
+  - Google Calendar
+  - Files
+  - OpenAI
+  - Asignaciones
+  - Fase
+  - Estado
+  - Prioridad
+  - Gantt
+  - Kanban

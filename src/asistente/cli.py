@@ -116,6 +116,35 @@ def _check_carbonio(settings: Settings) -> list[Check]:
     return asyncio.run(probe())
 
 
+def _check_qwen(settings: Settings) -> list[Check]:
+    import asyncio
+    import time
+
+    from asistente.privacy.engine import build_privacy
+
+    engine = build_privacy(settings)
+    if not engine.enabled:
+        return [Check("Privacidad", True, "desactivada")]
+    if engine.detector.name != "qwen":
+        return [Check("Privacidad", True, f"detector {engine.detector.name}")]
+
+    async def probe() -> list[Check]:
+        d = engine.detector
+        try:
+            if not await d.health():
+                return [Check("Qwen local", False, f"{d.last_error} — `asistente qwen start`")]
+            start = time.monotonic()
+            found = await d.detect("Reunión con Teresa Rodríguez de Estratek el lunes.")
+            ms = int((time.monotonic() - start) * 1000)
+            ok = not d.degraded and any("Teresa" in v for v, _ in found)
+            detail = f"{d.config.model} · {ms} ms · {found}" if ok else str(d.last_error or found)
+            return [Check("Qwen local", ok, detail)]
+        finally:
+            await d.aclose()
+
+    return asyncio.run(probe())
+
+
 def _ping_models(settings: Settings) -> list[Check]:
     from asistente.llm.factory import ModelConfigError, build_chat_model
 
@@ -161,6 +190,7 @@ def doctor(
         checks.append(voice)
     checks.append(_check_data_dir(settings))
     checks += _check_carbonio(settings)
+    checks += _check_qwen(settings)
     if llm:
         checks += _ping_models(settings)
 
@@ -325,6 +355,50 @@ def secrets_seal_google() -> None:
         typer.echo(f" ✓ {account.id}: {', '.join(done) if done else 'ya estaba cifrado'}")
 
 
+privacy_app = typer.Typer(help="Privacidad frente al modelo (11.2).", no_args_is_help=True)
+app.add_typer(privacy_app, name="privacy")
+
+
+@privacy_app.command("preview")
+def privacy_preview(text: str = typer.Argument(..., help="Texto a revisar")) -> None:
+    """Muestra qué recibiría el modelo y la tabla de fichas, sin enviar nada."""
+    import asyncio
+    import time
+
+    from asistente.privacy.engine import TOKEN_RE, build_privacy
+
+    settings = Settings()
+    engine = build_privacy(settings)
+    if not engine.enabled:
+        typer.echo("La privacidad está desactivada (PRIVACY_ENABLED o config/privacy.yaml).")
+    vault = engine.vault("preview")
+
+    async def run() -> tuple[str, int]:
+        start = time.monotonic()
+        try:
+            await engine.aregister([text], vault)
+            return engine.pseudonymize(text, vault, ner=False), int(
+                (time.monotonic() - start) * 1000
+            )
+        finally:
+            if hasattr(engine.detector, "aclose"):
+                await engine.detector.aclose()
+
+    out, ms = asyncio.run(run())
+    status = engine.detector.status()
+    detector = status["detector"] + (" → respaldo spaCy" if status.get("degraded") else "")
+    typer.echo(typer.style(f"\nDetector: {detector} ({status['model']}) · {ms} ms", bold=True))
+    if status.get("error"):
+        typer.echo(f"  {status['error']}")
+    typer.echo(typer.style("\nLo que recibiría el modelo:", bold=True))
+    typer.echo(out)
+    used = sorted({m.group(0) for m in TOKEN_RE.finditer(out)} & set(vault.real))
+    if used:
+        typer.echo(typer.style("\nFichas:", bold=True))
+        for token in used:
+            typer.echo(f"  {token:<20} {vault.real[token]}")
+
+
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def compose(ctx: typer.Context) -> None:
     """`docker compose …` con los secretos del Llavero como Docker secrets."""
@@ -334,21 +408,76 @@ def compose(ctx: typer.Context) -> None:
     raise typer.Exit(keychain.compose(list(ctx.args)))
 
 
+def _qwen_needed(settings: Settings) -> bool:
+    from asistente.privacy.engine import PrivacyConfig
+
+    config = PrivacyConfig.load(settings.config_dir)
+    return settings.privacy_enabled and config.enabled and config.detector == "qwen"
+
+
+def _qwen_start(settings: Settings) -> None:
+    from asistente import keychain
+    from asistente.privacy import qwen_server
+
+    keychain.ensure_generated()
+    cfg = qwen_server.ServerConfig.load(settings.config_dir)
+    try:
+        msg = qwen_server.start(cfg, keychain.get("PRIVACY_LLM_API_KEY"), settings.data_dir)
+        typer.echo(f" ✓ {msg}")
+    except qwen_server.QwenServerError as exc:
+        typer.echo(f" ✗ Qwen: {exc}")
+        typer.echo("   El asistente arranca igual con spaCy como respaldo (privacidad degradada).")
+
+
 @app.command()
 def up() -> None:
-    """Construye y arranca el contenedor con los secretos del Llavero."""
+    """Arranca Qwen local (privacidad) y el contenedor con los secretos del Llavero."""
     from asistente import keychain
 
     _require_keychain()
+    settings = Settings()
+    keychain.ensure_generated()
+    if _qwen_needed(settings):
+        _qwen_start(settings)
     raise typer.Exit(keychain.compose(["up", "-d", "--build"]))
 
 
 @app.command()
 def down() -> None:
-    """Detiene el contenedor (los secretos dejan de existir fuera del Llavero)."""
+    """Detiene el contenedor y Qwen local (los secretos dejan de existir fuera del Llavero)."""
     from asistente import keychain
+    from asistente.privacy import qwen_server
 
-    raise typer.Exit(keychain.compose(["down"]))
+    code = keychain.compose(["down"])
+    if qwen_server.stop(Settings().data_dir):
+        typer.echo(" ✓ Qwen detenido")
+    raise typer.Exit(code)
+
+
+qwen_app = typer.Typer(help="Qwen local que detecta los datos a ocultar (11.2).")
+app.add_typer(qwen_app, name="qwen", no_args_is_help=True)
+
+
+@qwen_app.command("start")
+def qwen_start() -> None:
+    """Arranca llama-server con Qwen (descarga el modelo la primera vez)."""
+    _require_keychain()
+    _qwen_start(Settings())
+
+
+@qwen_app.command("stop")
+def qwen_stop() -> None:
+    """Detiene llama-server."""
+    from asistente.privacy import qwen_server
+
+    stopped = qwen_server.stop(Settings().data_dir)
+    typer.echo(" ✓ Qwen detenido" if stopped else " · Qwen no estaba corriendo (lanzado por mí)")
+
+
+@qwen_app.command("status")
+def qwen_status() -> None:
+    """Indica si Qwen responde y prueba una detección."""
+    raise typer.Exit(0 if _print(_check_qwen(Settings())) else 1)
 
 
 @app.command()

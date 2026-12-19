@@ -93,6 +93,13 @@ class Settings(BaseSettings):
     # Única carpeta de Files accesible para el asistente (6.6).
     carbonio_files_root_id: str = "bf229715-787c-4951-85ef-69b1a587b76e"
     carbonio_min_interval_s: float = 0.5  # espacio mínimo entre llamadas (filtro anti-abuso)
+    # Interruptor de la seudonimización frente al modelo (11.2); la configuración fina va en
+    # config/privacy.yaml.
+    privacy_enabled: bool = True
+    # Qwen local (llama-server nativo en la Mac) que detecta los datos a ocultar. Desde el
+    # contenedor se alcanza por host.docker.internal (compose.yaml lo sobrescribe).
+    privacy_llm_url: str = "http://127.0.0.1:8790"
+    privacy_llm_api_key: SecretStr | None = None
     secrets_dir: Path = Path("./secrets")
     oauth_callback_port: int = 8788  # inicio de sesión de Google (cliente Desktop app)
     calendar_write_enabled: bool = False

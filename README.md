@@ -85,6 +85,27 @@ uv run asistente compose run --rm -p 127.0.0.1:8788:8788 asistente asistente log
 
 Abre el enlace que aparece, entra con la cuenta correspondiente y acepta. El token queda en `secrets/google/<cuenta>.json` y se renueva solo.
 
+## Privacidad frente a OpenAI
+
+Antes de enviar algo al modelo, los nombres de personas (incluido el tuyo), organizaciones, sistemas internos, correos, teléfonos, cédulas, RIF, cuentas y montos se reemplazan por fichas (`PERSONA_3`, `ORG_2`, `MONTO_5`…) y se restauran al volver. La tabla de equivalencias vive solo en memoria.
+
+```sh
+uv run asistente privacy preview "Teresa Rodríguez pidió Bs. 1.200.000 a Estratek"
+```
+
+**Quién detecta:** Qwen3.5-4B (Q8_0) local en llama.cpp, con Qwen3.5-0.8B como borrador para la decodificación especulativa. Corre nativo en la Mac con Metal en `127.0.0.1:8790`. Solo encuentra los datos; el reemplazo es determinista. Si no responde, se usa spaCy y el panel muestra "privacidad degradada".
+
+```sh
+brew install llama.cpp          # una vez
+uv run asistente up             # arranca Qwen (descarga los modelos la primera vez, ~5,3 GB) y el contenedor
+uv run asistente qwen status    # salud y una detección de prueba
+uv run asistente qwen stop      # detenerlo (también lo hace `asistente down`)
+```
+
+El log queda en `data/qwen.log`. Para comparar modelos (efectividad y latencia): `uv run python scripts/bench_qwen.py <archivo.gguf> …`, con el Qwen de producción detenido. La clave del servidor (`PRIVACY_LLM_API_KEY`) la genera `asistente up` en el Llavero.
+
+Ajusta `config/privacy.yaml` (tu identidad, organizaciones, nombres internos, excepciones; `detector: qwen` o `spacy`). Para comparar la calidad sin la capa: `PRIVACY_ENABLED=false` en `.env` y `uv run asistente up`.
+
 ## Carbonio y VPN
 
 El correo de Carbonio (`/service/soap`) lo bloquea la protección del BCV si la conexión sale por una IP de VPN (responde 503; login y Files sí funcionan). Con ExpressVPN, excluye solo la IP del webmail del túnel:
