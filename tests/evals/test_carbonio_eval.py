@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from asistente.api.app import create_app
 from asistente.api.runtime import start_runtime
-from asistente.settings import Settings
+from tests.conftest import real_env_settings
 from tests.fakes.fake_carbonio import FakeCarbonio
 from tests.unit.test_api import sse_events
 from tests.unit.test_carbonio import carbonio_settings, fake_factories
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.eval
 
 @pytest.fixture
 def real(settings):
-    env = Settings()
+    env = real_env_settings()
     if not env.llm_model:
         pytest.skip("Sin modelo configurado en .env")
     s = carbonio_settings(settings).model_copy(

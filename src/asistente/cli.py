@@ -269,6 +269,88 @@ def login(
     typer.echo(typer.style(f"✓ Sesión guardada para {email} ({auth.token_file}).", fg="green"))
 
 
+secrets_app = typer.Typer(help="Secretos en el Llavero de macOS (11.1).", no_args_is_help=True)
+app.add_typer(secrets_app, name="secrets")
+
+
+def _require_keychain() -> None:
+    from asistente import keychain
+
+    if not keychain.available():
+        typer.echo("El Llavero solo está disponible en la Mac (macOS) y con ASISTENTE_KEYCHAIN≠0.")
+        raise typer.Exit(1)
+
+
+@secrets_app.command("import")
+def secrets_import(
+    env_file: Path = typer.Option(Path(".env"), help="Archivo .env a migrar"),
+) -> None:
+    """Pasa los secretos de .env al Llavero, los verifica y los borra de .env."""
+    from asistente import keychain
+
+    _require_keychain()
+    imported, empty = keychain.import_from_env(env_file)
+    for var in imported:
+        typer.echo(typer.style(f" ✓ {var} → Llavero (borrado de {env_file})", fg="green"))
+    for var in empty:
+        typer.echo(f" · {var}: no estaba en .env ni en el Llavero")
+    typer.echo("Listo. Usa `uv run asistente up` para arrancar con los secretos del Llavero.")
+
+
+@secrets_app.command("status")
+def secrets_status() -> None:
+    """Indica qué secretos están en el Llavero (sin mostrarlos)."""
+    from asistente import keychain
+
+    _require_keychain()
+    for var in keychain.SECRET_VARS:
+        ok = bool(keychain.get(var))
+        mark = typer.style("✓", fg="green") if ok else typer.style("·", fg="yellow")
+        typer.echo(f" {mark} {var}: {'en el Llavero' if ok else 'no está'}")
+
+
+@secrets_app.command("seal-google")
+def secrets_seal_google() -> None:
+    """Cifra en disco los clientes y tokens de Google que sigan en claro."""
+    from asistente.connectors.loader import google_auth_for
+    from asistente.connectors.registry import load_registry
+
+    settings = Settings()
+    if not settings.google_token_key:
+        typer.echo("Falta GOOGLE_TOKEN_KEY (ejecuta primero `asistente secrets import`).")
+        raise typer.Exit(1)
+    spec = next((s for s in load_registry(settings.config_dir) if s.name == "calendar"), None)
+    for account in spec.accounts if spec else []:
+        done = google_auth_for(spec, account, settings).seal_files()
+        typer.echo(f" ✓ {account.id}: {', '.join(done) if done else 'ya estaba cifrado'}")
+
+
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def compose(ctx: typer.Context) -> None:
+    """`docker compose …` con los secretos del Llavero como Docker secrets."""
+    from asistente import keychain
+
+    _require_keychain()
+    raise typer.Exit(keychain.compose(list(ctx.args)))
+
+
+@app.command()
+def up() -> None:
+    """Construye y arranca el contenedor con los secretos del Llavero."""
+    from asistente import keychain
+
+    _require_keychain()
+    raise typer.Exit(keychain.compose(["up", "-d", "--build"]))
+
+
+@app.command()
+def down() -> None:
+    """Detiene el contenedor (los secretos dejan de existir fuera del Llavero)."""
+    from asistente import keychain
+
+    raise typer.Exit(keychain.compose(["down"]))
+
+
 @app.command()
 def briefing() -> None:
     """Genera el briefing ahora."""

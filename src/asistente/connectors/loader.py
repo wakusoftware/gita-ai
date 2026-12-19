@@ -80,7 +80,8 @@ def tool_prefix(spec: ConnectorSpec, account: Account | None) -> str:
 def google_auth_for(spec: ConnectorSpec, account: Account, settings: Settings) -> GoogleAccountAuth:
     if not isinstance(spec.auth, GoogleOAuth):
         raise ValueError(f"El conector '{spec.name}' no usa OAuth de Google.")
-    return GoogleAccountAuth(settings.secrets_dir, account.id, spec.auth.scopes)
+    key = settings.google_token_key.get_secret_value() if settings.google_token_key else None
+    return GoogleAccountAuth(settings.secrets_dir, account.id, spec.auth.scopes, key)
 
 
 async def _connection(spec: ConnectorSpec, account: Account | None, settings: Settings) -> dict:

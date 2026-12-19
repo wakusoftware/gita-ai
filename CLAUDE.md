@@ -18,13 +18,13 @@ Cada hito (y cada entrega intermedia que se pueda ver) sigue este ciclo:
 - Todo con OpenAI (modelo, transcripción y voz). La síntesis de voz va por la Realtime API (`/v1/audio/speech` se apaga el 2027-01-06).
 - Corre en Docker (`compose.yaml`), puerto publicado solo en `127.0.0.1`. Probar siempre también dentro del contenedor.
 - Sin llavero del sistema en el contenedor: los tokens OAuth van en `secrets/` (archivos `0600`).
-- Google Calendar: dos cuentas de Gmail (`personal` y `asistente`), una conexión y un inicio de sesión por cuenta.
+- Agenda: **un solo calendario** que combina tres fuentes: dos cuentas de Gmail (`personal` y `asistente`) y el calendario de Carbonio. Todo pasa por `agenda_combinada`; no hay herramientas de listado por fuente expuestas al modelo.
 - Interfaz propia con dos modos: chat (tipo Open WebUI) y HUD sci-fi de diseño original (este último con la voz, H5). No hacer fork de Open WebUI.
 - Servidores MCP instalados desde `mcp/package-lock.json`, nunca con `npx -y`.
 - Monday: el tablero **Asignaciones** (`config/monday_boards.yaml`) es el de tareas; "pendiente" = Estado distinto de Completada. Escritura solo ahí, solo `create_item`, `change_item_column_values`, `create_update` y `delete_item`, siempre con aprobación.
 - Monday: tableros de solo lectura en `config/monday_boards.yaml` (Proyectos GITA y GSI, Estrategia de mitigación, Sala SOC, Plan de Implementación PCO-GSI). El token de Monday es de Daniel Boza.
 - Carbonio (correo, chat, archivos) entra a la Fase 1 con `zone: external` por decisión del dueño (2026-12-19). Login por `/zx/auth/v3/login` con las credenciales de `.env`. Correo: lectura y envío con aprobación; reenvío, filtros, borrado y compartir, bloqueados. **Chat fuera de alcance.** **Files: solo la carpeta `tars`** (id `bf229715-787c-4951-85ef-69b1a587b76e`) y subcarpetas, lectura y modificación con aprobación; el resto de Files invisible. El correo (SOAP) puede responder 503: limitar frecuencia y reintentar.
-- Secretos (spec 11.1, D17): nada en texto plano en disco; gestor con Touch ID (1Password CLI o Llavero) → lanzador → Docker secrets en `/run/secrets`, nunca `env_file` para secretos. Se implementa en H3b, justo después de Carbonio.
+- Secretos (spec 11.1, D17): en el **Llavero de macOS** (servicio `gita-ai`, vía `keyring`). Arrancar con `uv run asistente up` / `asistente compose …` (Docker secrets en `/run/secrets`); nunca secretos en `.env` ni como variables de entorno del contenedor. Las pruebas desactivan el Llavero (`ASISTENTE_KEYCHAIN=0`).
 - Orden de hitos (spec 0.6): H3 Carbonio → H3b secretos → H4 Postgres + pgvector + memoria (Mem0) → H5 Plaud → H6 supervisor multi-agente + tareas de hasta 24 h + sandbox (OpenSandbox, sin red) → H7 voz GPT-Live 1.2 con client delegation + HUD → H8 briefing → H9 endurecimiento.
 
 ## Comandos

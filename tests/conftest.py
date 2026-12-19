@@ -1,5 +1,9 @@
+import os
 import sys
 from pathlib import Path
+
+# Las pruebas no leen el Llavero real; las evaluaciones lo habilitan con real_env_settings().
+os.environ["ASISTENTE_KEYCHAIN"] = "0"
 
 import pytest
 import yaml
@@ -76,3 +80,15 @@ def settings(tmp_path: Path, config_dir: Path) -> Settings:
         database_url=f"sqlite:///{tmp_path / 'data' / 'test.db'}",
         web_dist=tmp_path / "web",
     )
+
+
+def real_env_settings():
+    """Configuración real (.env + Llavero) para las evaluaciones con el modelo real."""
+    from asistente.settings import Settings
+
+    previous = os.environ.pop("ASISTENTE_KEYCHAIN", None)
+    try:
+        return Settings()
+    finally:
+        if previous is not None:
+            os.environ["ASISTENTE_KEYCHAIN"] = previous

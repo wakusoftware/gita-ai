@@ -76,7 +76,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | D13 | Persistencia | **Decidido (0.6):** Postgres 17 + pgvector como servicio del `docker compose`, para conversaciones, auditoría, memoria y vectores. SQLite queda solo para pruebas | `DATABASE_URL` |
 | D14 | Memoria de largo plazo | **Decidido (0.6):** Mem0 OSS sobre pgvector, con revisión de lo que se guarda (7.6). `data/perfil.md` se mantiene como memoria editable a mano | Sección 7.6 |
 | D15 | Orquestación | **Decidido (0.6):** multi-agente propio con LangGraph (supervisor + subagentes por dominio), no la orquestación multi-agente de OpenAI, para no atar el razonamiento a un proveedor (Fase 2 usa modelo local) | Sección 7.5 |
-| D17 | Secretos | **Decidido (0.6):** ningún secreto en texto plano en disco. Se guardan en un gestor con desbloqueo biométrico (1Password CLI con Touch ID; alternativa: Llavero de macOS) y se entregan al contenedor como *Docker secrets* en memoria, nunca como variables de entorno. En la Fase 2, el gestor de secretos del banco | Sección 11.1 |
+| D17 | Secretos | **Decidido (0.6):** ningún secreto en texto plano en disco. Se guardan en el **Llavero de macOS** (decidido el 2026-12-19) y se entregan al contenedor como *Docker secrets* en memoria, nunca como variables de entorno. En la Fase 2, el gestor de secretos del banco | Sección 11.1 |
 | D16 | Tareas largas y sandbox | **Decidido (0.6):** tareas en segundo plano de hasta 24 h gestionadas por el backend (LangGraph durable) y sandbox de código autoalojado (OpenSandbox) sin salida a internet | Secciones 7.7 y 7.8 |
 | D12 | Varias agendas | **Decidido:** dos cuentas de Gmail, `personal` (del dueño) y `asistente` (la que maneja su asistente ejecutiva), cada una con su propio inicio de sesión. El diseño admite N cuentas | `config/connectors.yaml`, sección 6.3.1 |
 
@@ -322,7 +322,7 @@ Reglas:
 
 #### 6.3.1 Varias cuentas (D12)
 
-El dueño tiene agenda en **dos cuentas de Gmail**: la personal y la que maneja su asistente ejecutiva. El asistente las lee juntas.
+El dueño tiene agenda en **tres calendarios**: dos cuentas de Gmail (la personal y la que maneja su asistente ejecutiva) y el **calendario de Carbonio** (correo institucional, sección 6.6). El asistente los presenta como **un solo calendario**.
 
 - **Una conexión por cuenta.** El registro declara las cuentas bajo `calendar.accounts`; el cargador abre una conexión MCP por cuenta, cada una con su token. Si una cuenta falla o su sesión vence, la otra sigue funcionando y el panel de estado lo indica por cuenta.
 - **Nombres de herramientas.** Las herramientas de cada cuenta llevan el prefijo de la cuenta (`calendar_personal__list_events`, `calendar_asistente__list_events`). La política de 6.5 se aplica sobre el nombre base, igual para todas las cuentas.
@@ -332,7 +332,8 @@ El dueño tiene agenda en **dos cuentas de Gmail**: la personal y la que maneja 
   - Los huecos libres y los solapamientos se calculan sobre la agenda combinada.
   - **Se presenta como un único calendario**, nunca separado ni agrupado por cuenta. La cuenta de origen queda en los datos (trazabilidad, CU-10) y solo se menciona si el usuario la pide o si una cuenta falla.
   - El modelo no ve el listado por cuenta (`list_events`): solo la vista unificada `agenda_combinada`.
-  - Google no entrega `iCalUID` en `list_events`: la deduplicación usa título, inicio y fin. Las respuestas vienen paginadas (`nextPageToken`) y se recorren todas las páginas.
+  - El calendario de Carbonio entra como una fuente más de `agenda_combinada` (SOAP `SearchRequest` de citas con expansión de repeticiones; todas las carpetas de calendario de la cuenta), sin herramienta propia.
+  - Google no entrega `iCalUID` en `list_events`: la deduplicación usa título (normalizado), inicio y fin **convertidos a UTC**, porque Google y Carbonio escriben la misma hora con distinto formato. Las respuestas vienen paginadas (`nextPageToken`) y se recorren todas las páginas.
 - **Agenda compartida (alternativa).** Si una cuenta ya comparte su calendario con la otra, basta una sola sesión agregando ese calendario en `calendars`. No es el caso por defecto.
 - **Escritura (CU-11).** Si se habilita, la cuenta donde se crea el evento debe ser explícita: el usuario la indica o el asistente propone `personal`. La tarjeta de aprobación muestra la cuenta además de los invitados.
 - **Permisos de la Fase 1 (solo lectura):** `calendar.calendarlist.readonly`, `calendar.events.readonly` y `calendar.events.freebusy`. Con estos permisos el asistente no puede modificar la agenda aunque algo falle en la política.
@@ -405,6 +406,7 @@ Carbonio FOSS 4.27 del BCV, accesible desde internet en `https://webmail.bcv.org
 | Servicio | API | Uso |
 |---|---|---|
 | Correo | SOAP en JSON: `POST /service/soap/<Request>` (`SearchRequest`, `GetMsgRequest`, `GetConvRequest`, `SendMsgRequest`, `SaveDraftRequest`) | Buscar, leer, resumir; redactar y enviar con aprobación |
+| Calendario | SOAP: `GetFolderRequest` (carpetas de calendario) y `SearchRequest` de citas con `calExpandInstStart/End` | Solo lectura, como parte de la agenda única (6.3.1) |
 | Archivos (Files) | GraphQL: `POST /services/files/graphql` (`getRootsList`, `getNode`, `findNodes`) y descarga de contenido | Listar, buscar y leer documentos (texto extraído) |
 | Chat (Chats/WSC) | REST `/services/chats/rooms`; historial y envío por XMPP | **Fuera de alcance** por decisión del dueño (2026-12-19) |
 
@@ -669,12 +671,14 @@ API del backend (mínima):
 
 **1. Nada en texto plano en disco**
 - Inventario: `OPENAI_API_KEY`, `MONDAY_API_TOKEN`, `CARBONIO_PASSWORD` (y usuario), `POSTGRES_PASSWORD`, clientes y tokens OAuth de Google.
-- Se guardan en **1Password** (bóveda dedicada "gita-ai") y se leen con su CLI (`op`), que exige **Touch ID** para abrir sesión. Alternativa sin costo: **Llavero de macOS** con elementos marcados para pedir confirmación en cada acceso.
+- **Decidido (2026-12-19): Llavero de macOS**, servicio `gita-ai`, un elemento por secreto. Se leen y escriben con `keyring` (framework de seguridad de macOS), nunca por la línea de comandos. El Llavero está cifrado y se desbloquea con la sesión del usuario; macOS pide autorización si otra aplicación intenta leer un elemento.
 - `.env` queda solo con configuración no secreta (modelos, zona horaria, puertos) y **referencias** a los secretos (`op://gita-ai/carbonio/password`), nunca con valores.
 - Los tokens de Google (`secrets/google/*.json`) se cifran en disco con una clave que también vive en el gestor; sin ella el archivo es inútil.
 
 **2. Entrega al contenedor sin exponer**
-- Un lanzador (`asistente-up`, script del repo) pide Touch ID, obtiene los secretos del gestor y arranca `docker compose` pasándolos como **Docker secrets** (archivos en `/run/secrets/`, en memoria tmpfs, solo legibles por el usuario del contenedor).
+- El lanzador (`uv run asistente up` / `asistente compose …`) lee los secretos del Llavero y los pone **solo en el entorno del proceso `docker compose`**. `compose.yaml` los declara como **Docker secrets** con origen `environment`: llegan al contenedor como archivos en `/run/secrets/` (modo 0400, dueño el usuario del contenedor), no como variables de entorno, y no se escriben en el disco de la Mac.
+- Los comandos locales (`uv run asistente doctor`) leen el Llavero directamente (fuente de configuración de menor prioridad).
+- Migración: `uv run asistente secrets import` copia los secretos de `.env` al Llavero, verifica cada uno y deja la línea comentada en `.env`.
 - **No** se usan `env_file` ni `environment` para secretos: las variables de entorno de un contenedor se ven con `docker inspect` y en `/proc`. La aplicación lee los secretos desde `/run/secrets/<nombre>`.
 - Al detener el asistente, los secretos desaparecen de la máquina; no quedan archivos.
 - Ni la aplicación ni los registros imprimen secretos; las pruebas automáticas verifican que no aparezcan en la auditoría ni en las respuestas.
@@ -690,7 +694,7 @@ API del backend (mínima):
 | Postgres | Contraseña aleatoria generada por el lanzador; la base no se publica fuera de la red interna del `docker compose` |
 
 **4. Detección y respuesta**
-- Procedimiento escrito de revocación (`docs/revocacion.md`): dónde revocar cada credencial y en qué orden, en menos de 15 minutos.
+- Procedimiento escrito de revocación (`docs/revocacion.md`, ya disponible): dónde revocar cada credencial y en qué orden, en menos de 15 minutos.
 - Alertas de gasto de OpenAI y revisión de la auditoría ante actividad anómala.
 - Disco cifrado (FileVault) obligatorio y bloqueo de pantalla.
 

@@ -8,7 +8,6 @@ Cada cuenta (D12) tiene su propio cliente OAuth y su propio token, en `secrets/g
 import asyncio
 import base64
 import json
-import os
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -17,6 +16,8 @@ from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from oauthlib.oauth2.rfc6749.errors import OAuth2Error
+
+from asistente.connectors import sealed
 
 SCOPE_PREFIX = "https://www.googleapis.com/auth/"
 IDENTITY_SCOPES = ["openid", "https://www.googleapis.com/auth/userinfo.email"]
@@ -31,8 +32,11 @@ def full_scopes(short_scopes: list[str]) -> list[str]:
 
 
 class GoogleAccountAuth:
-    def __init__(self, secrets_dir: Path, account: str, scopes: list[str]):
+    def __init__(
+        self, secrets_dir: Path, account: str, scopes: list[str], token_key: str | None = None
+    ):
         self.account = account
+        self._key = token_key  # con clave, cliente y token se guardan cifrados (11.1)
         self.scopes = full_scopes(scopes)
         base = secrets_dir / "google"
         self.client_file = base / f"{account}_client.json"
@@ -51,8 +55,8 @@ class GoogleAccountAuth:
                 f"Falta {self.client_file}. Descarga el cliente OAuth (Desktop app) de la cuenta "
                 f"'{self.account}' desde Google Cloud y guárdalo con ese nombre."
             )
-        flow = InstalledAppFlow.from_client_secrets_file(
-            str(self.client_file), scopes=self.scopes + IDENTITY_SCOPES
+        flow = InstalledAppFlow.from_client_config(
+            sealed.read_json(self.client_file, self._key), scopes=self.scopes + IDENTITY_SCOPES
         )
         try:
             creds = self._run_flow(flow, port, bind_addr)
@@ -98,16 +102,22 @@ class GoogleAccountAuth:
     def email(self) -> str | None:
         if not self.token_file.exists():
             return None
-        return json.loads(self.token_file.read_text()).get("email")
+        return sealed.read_json(self.token_file, self._key).get("email")
 
     def _save(self, creds: Credentials, email: str | None) -> None:
-        self.token_file.parent.mkdir(parents=True, exist_ok=True)
         data = json.loads(creds.to_json())
         data["email"] = email
-        # Se crea con 0600 desde el inicio: el token nunca queda legible para otros.
-        fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            json.dump(data, fh)
+        # 0600 y cifrado si hay clave: el token nunca queda legible en claro.
+        sealed.write_json(self.token_file, data, self._key)
+
+    def seal_files(self) -> list[str]:
+        """Cifra en el lugar el cliente y el token si todavía están en claro."""
+        done = []
+        for path in (self.client_file, self.token_file):
+            if path.exists() and not sealed.is_sealed(path):
+                sealed.write_json(path, sealed.read_json(path, None), self._key)
+                done.append(path.name)
+        return done
 
     # --- Uso en ejecución --------------------------------------------------------
 
@@ -122,7 +132,11 @@ class GoogleAccountAuth:
         async with self._lock:
             if self._creds is None:
                 self.ensure_ready()
-                self._creds = Credentials.from_authorized_user_file(str(self.token_file))
+                try:
+                    info = sealed.read_json(self.token_file, self._key)
+                except sealed.SealedFileError as exc:
+                    raise GoogleAuthError(str(exc)) from exc
+                self._creds = Credentials.from_authorized_user_info(info)
             if not self._creds.valid:
                 try:
                     await asyncio.to_thread(self._creds.refresh, Request())

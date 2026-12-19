@@ -37,6 +37,23 @@ uv run asistente doctor --llm
 
 Para cambiar de proveedor basta con editar `LLM_PROVIDER` (`anthropic`, `openai` u `openai_compatible`), los nombres de modelo y la clave en `.env`.
 
+## Secretos (Llavero de macOS)
+
+Ningún secreto vive en `.env`: están en el Llavero de macOS (servicio `gita-ai`) y llegan al contenedor como *Docker secrets* (`/run/secrets`), no como variables de entorno.
+
+```sh
+# Una vez (o cada vez que cambie un secreto): ponlo en .env y ejecuta
+uv run asistente secrets import      # lo guarda en el Llavero, lo verifica y lo borra de .env
+uv run asistente secrets seal-google # cifra en disco los clientes y tokens de Google
+uv run asistente secrets status      # qué secretos hay (sin mostrarlos)
+
+uv run asistente up                  # arranca el contenedor con los secretos del Llavero
+uv run asistente down
+uv run asistente compose logs -f     # cualquier `docker compose …` con los secretos
+```
+
+Los comandos locales (`uv run asistente doctor`, `tools`) leen el Llavero directamente. Revocación: `docs/revocacion.md`.
+
 ## Docker (forma recomendada de ejecutarlo)
 
 Requiere Docker Desktop (o cualquier motor compatible con `docker compose`).
@@ -63,7 +80,7 @@ Para cada cuenta (`personal` y `asistente`), con esa cuenta de Google abierta en
 3. Inicia sesión:
 
 ```sh
-docker compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calendar --account personal
+uv run asistente compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calendar --account personal
 ```
 
 Abre el enlace que aparece, entra con la cuenta correspondiente y acepta. El token queda en `secrets/google/<cuenta>.json` y se renueva solo.

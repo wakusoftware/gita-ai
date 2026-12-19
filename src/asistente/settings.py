@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 
 class LLMProvider(StrEnum):
@@ -21,12 +25,40 @@ class Zone(StrEnum):
     INTERNAL = "internal"
 
 
+SECRETS_DIR = "/run/secrets"
+
+
+class KeychainSource(PydanticBaseSettingsSource):
+    """Secretos del Llavero de macOS para los comandos que corren en la Mac (11.1)."""
+
+    def get_field_value(self, field, field_name):  # pragma: no cover - no se usa
+        return None, field_name, False
+
+    def __call__(self) -> dict:
+        from asistente import keychain
+
+        return {k.lower(): v for k, v in keychain.read_all().items()}
+
+
+# Secretos que se guardan en el Llavero y llegan como Docker secrets (11.1).
+SECRET_NAMES = (
+    "llm_api_key",
+    "openai_api_key",
+    "monday_api_token",
+    "carbonio_user_name",
+    "carbonio_password",
+    "google_token_key",
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+        # Docker secrets (11.1): un archivo por secreto, con el nombre del campo en minúsculas.
+        secrets_dir=SECRETS_DIR if Path(SECRETS_DIR).is_dir() else None,
     )
 
     # Identidad
@@ -56,6 +88,8 @@ class Settings(BaseSettings):
     carbonio_webmail_url: str | None = None
     carbonio_user_name: str | None = None
     carbonio_password: SecretStr | None = None
+    # Clave Fernet que cifra en disco los clientes y tokens OAuth de Google (11.1).
+    google_token_key: SecretStr | None = None
     # Única carpeta de Files accesible para el asistente (6.6).
     carbonio_files_root_id: str = "bf229715-787c-4951-85ef-69b1a587b76e"
     carbonio_min_interval_s: float = 0.5  # espacio mínimo entre llamadas (filtro anti-abuso)
@@ -77,13 +111,30 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     web_dist: Path = Path("./web/dist")
 
+    @classmethod
+    def settings_customise_sources(
+        cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+    ):
+        # Prioridad: argumentos > entorno > .env > Docker secrets > Llavero de macOS.
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+            KeychainSource(settings_cls),
+        )
+
     @model_validator(mode="before")
     @classmethod
     def _drop_inline_comments(cls, data: Any) -> Any:
         # Docker Compose toma "VAR=   # comentario" como valor: se trata como vacío.
         if isinstance(data, dict):
             return {
-                k: (None if isinstance(v, str) and v.strip().startswith("#") else v)
+                k: (
+                    None
+                    if isinstance(v, str) and (not v.strip() or v.strip().startswith("#"))
+                    else v
+                )
                 for k, v in data.items()
             }
         return data

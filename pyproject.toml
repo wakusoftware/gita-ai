@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiosqlite==0.22.1",
+    "cryptography==51.0.1",
     "fastapi==0.168.3",
     "google-auth-oauthlib==1.6.0",
     "keyring==25.7.0",

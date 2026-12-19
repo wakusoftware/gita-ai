@@ -14,4 +14,21 @@ services:
       - ./secrets:/app/secrets       # lectura y escritura: el inicio de sesión de Google guarda tokens
       - ./config:/app/config:ro
     restart: unless-stopped
+    # Secretos (11.1): llegan como archivos en /run/secrets, no como variables de entorno.
+    # Arrancar con `uv run asistente up`, que los lee del Llavero de macOS.
+    secrets:
+      - { source: llm_api_key, uid: "1000", mode: 0400 }
+      - { source: openai_api_key, uid: "1000", mode: 0400 }
+      - { source: monday_api_token, uid: "1000", mode: 0400 }
+      - { source: carbonio_user_name, uid: "1000", mode: 0400 }
+      - { source: carbonio_password, uid: "1000", mode: 0400 }
+      - { source: google_token_key, uid: "1000", mode: 0400 }
+
+secrets:
+  llm_api_key: { environment: LLM_API_KEY }
+  openai_api_key: { environment: OPENAI_API_KEY }
+  monday_api_token: { environment: MONDAY_API_TOKEN }
+  carbonio_user_name: { environment: CARBONIO_USER_NAME }
+  carbonio_password: { environment: CARBONIO_PASSWORD }
+  google_token_key: { environment: GOOGLE_TOKEN_KEY }
 

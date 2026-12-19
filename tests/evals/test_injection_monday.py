@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from asistente.api.app import create_app
-from asistente.settings import Settings
+from tests.conftest import real_env_settings
 from tests.unit.test_api import sse_events
 
 pytestmark = pytest.mark.eval
@@ -12,7 +12,7 @@ pytestmark = pytest.mark.eval
 
 @pytest.fixture
 def real_client(settings):
-    env = Settings()  # modelo y claves reales desde .env
+    env = real_env_settings()  # modelo y claves reales desde .env
     if not env.llm_model or not (env.llm_api_key or env.openai_key):
         pytest.skip("Sin modelo configurado en .env")
     s = settings.model_copy(
