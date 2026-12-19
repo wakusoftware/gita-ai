@@ -6,16 +6,19 @@ import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
-from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent, format_sse_event
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from asistente.api.runtime import Runtime, start_runtime
+from asistente.audit.store import AuditRow, args_summary
+from asistente.audit.store import now as audit_now
 from asistente.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -28,6 +31,28 @@ MAX_MESSAGE_CHARS = 8_000
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     thread_id: str | None = None
+
+
+class Decision(BaseModel):
+    type: Literal["approve", "edit", "reject"]
+    args: dict[str, Any] | None = None  # solo para edit
+    message: str | None = Field(default=None, max_length=2_000)  # motivo al rechazar
+
+    def to_langchain(self, action: dict) -> dict:
+        if self.type == "approve":
+            return {"type": "approve"}
+        if self.type == "edit":
+            if self.args is None:
+                raise HTTPException(status_code=400, detail="Editar requiere args.")
+            return {"type": "edit", "edited_action": {"name": action["name"], "args": self.args}}
+        out: dict = {"type": "reject"}
+        if self.message:
+            out["message"] = self.message
+        return out
+
+
+class DecisionRequest(BaseModel):
+    decisions: list[Decision] = Field(min_length=1)
 
 
 def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory | None = None):
@@ -81,7 +106,78 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         if not await rt.threads.exists(thread_id):
             raise HTTPException(status_code=404, detail="Conversación no encontrada.")
         state = await rt.agent.aget_state(_config(thread_id))
-        return {"id": thread_id, "messages": _serialize(state.values.get("messages", []), rt)}
+        return {
+            "id": thread_id,
+            "messages": _serialize(state.values.get("messages", []), rt),
+            "pending_approval": await _pending(rt, thread_id),
+        }
+
+    @app.get("/api/approvals", dependencies=auth)
+    async def list_approvals(rt: Runtime = Depends(runtime)) -> list[dict[str, Any]]:
+        pending = []
+        for thread in await rt.threads.list():
+            approval = await _pending(rt, thread.id)
+            if approval:
+                pending.append({"thread_id": thread.id, "title": thread.title, **approval})
+        return pending
+
+    @app.post("/api/approvals/{thread_id}", dependencies=auth)
+    async def decide(
+        thread_id: str, body: DecisionRequest, rt: Runtime = Depends(runtime)
+    ) -> StreamingResponse:
+        # Se valida antes de abrir el flujo: así un rechazo responde 400/404/409 de verdad.
+        approval = await _pending(rt, thread_id)
+        if not approval:
+            raise HTTPException(status_code=404, detail="No hay aprobación pendiente.")
+        actions = approval["actions"]
+        if len(body.decisions) != len(actions):
+            raise HTTPException(status_code=400, detail=f"Se esperaban {len(actions)} decisiones.")
+        decisions = []
+        for action, decision in zip(actions, body.decisions, strict=True):
+            resolved = decision.to_langchain(action)
+            args = resolved.get("edited_action", {}).get("args", action["args"])
+            if resolved["type"] != "reject":
+                reason = await rt.guard.check(action["name"], args) if rt.guard else None
+                if reason:
+                    raise HTTPException(status_code=409, detail=f"No se puede aprobar: {reason}")
+            decisions.append((action, decision, resolved, args))
+
+        for action, decision, resolved, args in decisions:
+            await rt.audit.add(
+                AuditRow(
+                    ts=audit_now(),
+                    thread_id=thread_id,
+                    connector=action.get("connector"),
+                    tool=action["name"],
+                    args=args_summary(args),
+                    kind="decision",
+                    status=resolved["type"],
+                    note=decision.message,
+                )
+            )
+        resume = Command(resume={"decisions": [d[2] for d in decisions]})
+
+        async def resume_stream() -> AsyncIterator[bytes]:
+            yield _sse(ServerSentEvent(event="thread", data={"id": thread_id}))
+            try:
+                async for event in _stream_turn(rt, thread_id, resume):
+                    yield _sse(event)
+            except Exception:  # noqa: BLE001 - el error se informa al usuario
+                log.exception("Fallo al reanudar tras la aprobación")
+                yield _sse(
+                    ServerSentEvent(
+                        event="error", data={"message": "El asistente falló al continuar."}
+                    )
+                )
+            yield _sse(ServerSentEvent(event="done", data={}))
+
+        return StreamingResponse(resume_stream(), media_type="text/event-stream")
+
+    @app.get("/api/audit", dependencies=auth)
+    async def audit_log(
+        rt: Runtime = Depends(runtime), thread_id: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        return await rt.audit.list(limit=min(limit, 1000), thread_id=thread_id)
 
     @app.post("/api/chat", dependencies=auth, response_class=EventSourceResponse)
     async def chat(
@@ -91,7 +187,8 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         await rt.threads.touch(thread_id, body.message)
         yield ServerSentEvent(event="thread", data={"id": thread_id})
         try:
-            async for event in _stream_turn(rt, thread_id, body.message):
+            turn = {"messages": [HumanMessage(body.message)]}
+            async for event in _stream_turn(rt, thread_id, turn):
                 yield event
         except Exception:  # noqa: BLE001 - el error se informa al usuario, no se oculta
             log.exception("Fallo en el turno de chat")
@@ -104,16 +201,18 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
     return app
 
 
+def _sse(event: ServerSentEvent) -> bytes:
+    return format_sse_event(
+        event=event.event, data_str=json.dumps(event.data, ensure_ascii=False, default=str)
+    )
+
+
 def _config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-async def _stream_turn(rt: Runtime, thread_id: str, message: str) -> AsyncIterator:
-    stream = rt.agent.astream(
-        {"messages": [HumanMessage(message)]},
-        _config(thread_id),
-        stream_mode=["messages", "updates"],
-    )
+async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> AsyncIterator:
+    stream = rt.agent.astream(turn, _config(thread_id), stream_mode=["messages", "updates"])
     async for mode, data in stream:
         if mode == "messages":
             chunk, meta = data
@@ -124,9 +223,40 @@ async def _stream_turn(rt: Runtime, thread_id: str, message: str) -> AsyncIterat
             elif isinstance(chunk, ToolMessage):
                 yield ServerSentEvent(event="tool_end", data=_tool_end(chunk))
         elif mode == "updates":
+            if "__interrupt__" in (data or {}):
+                continue  # se informa al terminar, cuando el estado ya quedó guardado
             for call in _tool_calls(data):
                 connector = rt.connectors.connector_of(call["name"])
                 yield ServerSentEvent(event="tool_start", data=call | {"connector": connector})
+    approval = await _pending(rt, thread_id)
+    if approval:
+        yield ServerSentEvent(event="approval", data=approval)
+
+
+async def _pending(rt: Runtime, thread_id: str) -> dict | None:
+    """La aprobación pendiente del hilo, con el conector y el aviso de la barrera."""
+    state = await rt.agent.aget_state(_config(thread_id))
+    for interrupt in state.interrupts or ():
+        request = interrupt.value
+        if not isinstance(request, dict) or "action_requests" not in request:
+            continue
+        configs = {c["action_name"]: c for c in request.get("review_configs", [])}
+        actions = []
+        for action in request["action_requests"]:
+            reason = await rt.guard.check(action["name"], action["args"]) if rt.guard else None
+            actions.append(
+                {
+                    "name": action["name"],
+                    "args": action["args"],
+                    "connector": rt.connectors.connector_of(action["name"]),
+                    "allowed": configs.get(action["name"], {}).get(
+                        "allowed_decisions", ["approve", "edit", "reject"]
+                    ),
+                    "blocked_reason": reason,
+                }
+            )
+        return {"interrupt_id": interrupt.id, "actions": actions}
+    return None
 
 
 def _tool_calls(update: dict) -> list[dict]:

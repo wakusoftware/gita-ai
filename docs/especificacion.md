@@ -1,8 +1,9 @@
 # Asistente ejecutivo de IA (estilo "Jarvis") — Especificación de desarrollo
 
-- **Versión:** 0.4 (en construcción: H0 y H1 cerrados)
+- **Versión:** 0.5 (en construcción: H0 y H1 cerrados; H2 y aprobaciones en revisión)
 - **Fecha:** 2026-12-18
 - **Cambio en 0.2:** de Google se usa solo Calendar; el correo está en Carbonio, de acceso interno, y pasa a la Fase 2
+- **Cambios en 0.5:** aprobaciones y auditoría adelantadas antes de Plaud; escritura en Monday solo en el tablero **Asignaciones** (crear, actualizar, comentar), con aprobación (6.2.1)
 - **Cambios en 0.4:** dos modos de interfaz, chat y HUD sci-fi (sección 10); servidores MCP instalados desde lockfile; correcciones verificadas del servidor de Monday (6.2)
 - **Cambios en 0.3:** OpenAI para modelo y voz (D1, D2); el calendario se lee de **dos cuentas personales de Gmail**, la del dueño y la que maneja su asistente ejecutiva (D4, D12); la aplicación corre en **contenedor Docker** en el equipo local (D9); la síntesis de voz pasa a la Realtime API de OpenAI (sección 8)
 - **Dueño:** Vicepresidencia de Tecnología
@@ -82,7 +83,7 @@ Cada caso es también un criterio de aceptación.
 | ID | Caso | Ejemplo de petición | Resultado esperado |
 |---|---|---|---|
 | CU-01 | Mi día | "¿Qué tengo hoy?" | Agenda del día, tareas de Monday vencidas o por vencer y compromisos de reuniones recientes, priorizados y con enlace a cada fuente |
-| CU-02 | Consulta de agenda | "¿Qué reuniones tengo mañana y con quién?", "¿Cuándo tengo dos horas libres esta semana?" | Eventos de **ambas cuentas** unificados, sin duplicados, con hora, asistentes, cuenta de origen y enlace; huecos libres y solapamientos calculados sobre la agenda combinada |
+| CU-02 | Consulta de agenda | "¿Qué reuniones tengo mañana y con quién?", "¿Cuándo tengo dos horas libres esta semana?" | **Un solo calendario** con los eventos de ambas cuentas, sin duplicados, con hora, asistentes y enlace; huecos libres y solapamientos calculados sobre la agenda combinada |
 | CU-03 | Estado de proyectos | "¿Cómo va el proyecto X?" | Avance, tareas bloqueadas, responsables y fechas en riesgo según Monday |
 | CU-04 | Minuta de reunión | "Resume la reunión de ayer con el proveedor" | Resumen, decisiones y compromisos tomados de la nota de Plaud |
 | CU-05 | De minuta a tareas | "Crea en Monday las tareas de esa reunión" | Propuesta de tareas (título, responsable, fecha) → tarjeta de aprobación → creación |
@@ -271,16 +272,26 @@ Reglas:
 - **Cuota:** las llamadas del MCP cuentan contra el límite diario de la API de la cuenta. Guardar en caché el esquema de tableros y evitar consultas repetidas.
 - **Cuidado:** el servidor incluye herramientas de GraphQL crudo, capaces de modificar datos. Van bloqueadas o con aprobación (sección 6.5).
 
+### 6.2.1 Tablero Asignaciones (decidido el 2026-12-18)
+
+- **Qué es:** el tablero donde el dueño registra cada instrucción de tarea que da; el responsable suele ser otra persona. Su descripción, columnas e ids viven en `config/monday_boards.yaml` y se inyectan en el prompt, para no explorar la estructura en cada pregunta.
+- **Pendiente:** todo elemento cuyo Estado no sea "Completada", de cualquier responsable; vencidas primero, luego bloqueadas, luego por fecha de entrega.
+- **Escritura:** el asistente puede crear asignaciones (`create_item`), actualizarlas (`change_item_column_values`), comentarlas (`create_update`) y eliminarlas (`delete_item`, van a la papelera de Monday 30 días; excepción decidida por el dueño a la regla de borrado bloqueado de 6.5), **siempre con aprobación** y **solo en tableros marcados `writable`** (hoy, solo Asignaciones). Las variantes en lote (`create_items`, `update_items`, `create_updates`) y mover de grupo quedan bloqueadas.
+- **Barrera:** se verifica dos veces, al mostrar la tarjeta (no se puede aprobar algo fuera de alcance) y justo antes de ejecutar. Para actualizar o comentar se comprueba que el elemento pertenezca al tablero. No se permite crear etiquetas nuevas (`createLabelsIfMissing`), subelementos ni duplicados.
+- El servidor de Monday corre sin `--read-only`: la política y la barrera son las que limitan.
+
 ### 6.3 Google Calendar
 
 - **Alcance:** de Google se usa **solo el calendario**. El correo no está en Google.
 - **Servidor:** MCP remoto oficial de Google en `https://calendarmcp.googleapis.com/mcp/v1`, transporte HTTP con streaming, autenticación OAuth 2.0.
-- **Preparación (una vez):**
-  1. Crear un proyecto en Google Cloud. Para una cuenta propia, Google ofrece una configuración rápida de uso personal que habilita los servicios y crea un cliente OAuth de un solo usuario.
-  2. Habilitar *Google Calendar API* y *Google Calendar MCP API*.
-  3. Crear el cliente OAuth marcado para uso por un agente de IA. Confirmar en la guía el tipo de cliente adecuado para una aplicación local.
-  4. Las cuentas son personales de Gmail (D4): no interviene un administrador de Workspace. Un único proyecto y cliente OAuth sirve para las dos cuentas; mientras la pantalla de consentimiento esté en modo de prueba, **agregar ambas direcciones como usuarios de prueba**.
-- **Flujo en la aplicación:** `asistente login calendar --account <id>` muestra el enlace de consentimiento (con acceso sin conexión, para no repetir el inicio de sesión cada hora) y recibe la respuesta en un puerto local publicado por el contenedor. Guarda el token de renovación de esa cuenta y renueva el token de acceso automáticamente. El backend lo envía al servidor MCP de esa cuenta en la cabecera `Authorization`.
+- **Preparación (una vez por cuenta de Google; verificado el 2026-12-18):**
+  1. Con la sesión de esa cuenta abierta en el navegador, usar la **configuración rápida de uso personal** de Google Cloud con cliente de tipo **Desktop app**: `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`. Crea o elige un proyecto, habilita las APIs de Workspace y sus servicios MCP, y crea el cliente OAuth.
+  2. Verificar que esté marcado **"Use this client for an AI-powered agent"**: sin eso el servidor responde `invalid token`.
+  3. Si no quedaron habilitadas, habilitar *Google Calendar API* (`calendar-json.googleapis.com`) y *Calendar MCP API* (`calendarmcp.googleapis.com`).
+  4. Descargar el JSON del cliente y guardarlo como `secrets/google/<cuenta>_client.json`.
+  - El modo personal es de un solo usuario: por eso cada cuenta (`personal`, `asistente`) tiene su propio proyecto y cliente. No requiere verificación de la aplicación.
+  - Google no ofrece registro dinámico de clientes (RFC 7591): el cliente estático es obligatorio.
+- **Flujo en la aplicación:** `asistente login calendar --account <id>` (en Docker: `docker compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calendar --account <id>`) muestra el enlace de consentimiento (con acceso sin conexión, para no repetir el inicio de sesión cada hora) y recibe la respuesta en un puerto local publicado por el contenedor. Guarda el token de renovación de esa cuenta y renueva el token de acceso automáticamente. El backend lo envía al servidor MCP de esa cuenta en la cabecera `Authorization`.
 - **Dónde se guardan los tokens:** dentro del contenedor no hay llavero del sistema. Cada token de renovación va en un archivo propio (`secrets/google/<id>.json`, permisos `0600`) en el volumen `secrets/`, fuera de git y fuera de la imagen.
 
 #### 6.3.1 Varias cuentas (D12)
@@ -293,7 +304,9 @@ El dueño tiene agenda en **dos cuentas de Gmail**: la personal y la que maneja 
 - **Agenda unificada.** Para "¿qué tengo hoy?", disponibilidad y briefing se consulta **siempre en ambas cuentas** y se combina el resultado:
   - Un mismo evento puede aparecer en las dos cuentas (por ejemplo, la asistente invita al dueño). Se deduplica por `iCalUID`; si no existe, por título, inicio y fin. Se muestra una vez, indicando en qué cuentas está.
   - Los huecos libres y los solapamientos se calculan sobre la agenda combinada.
-  - Cada evento indica su cuenta de origen (`label`).
+  - **Se presenta como un único calendario**, nunca separado ni agrupado por cuenta. La cuenta de origen queda en los datos (trazabilidad, CU-10) y solo se menciona si el usuario la pide o si una cuenta falla.
+  - El modelo no ve el listado por cuenta (`list_events`): solo la vista unificada `agenda_combinada`.
+  - Google no entrega `iCalUID` en `list_events`: la deduplicación usa título, inicio y fin. Las respuestas vienen paginadas (`nextPageToken`) y se recorren todas las páginas.
 - **Agenda compartida (alternativa).** Si una cuenta ya comparte su calendario con la otra, basta una sola sesión agregando ese calendario en `calendars`. No es el caso por defecto.
 - **Escritura (CU-11).** Si se habilita, la cuenta donde se crea el evento debe ser explícita: el usuario la indica o el asistente propone `personal`. La tarjeta de aprobación muestra la cuenta además de los invitados.
 - **Permisos de la Fase 1 (solo lectura):** `calendar.calendarlist.readonly`, `calendar.events.readonly` y `calendar.events.freebusy`. Con estos permisos el asistente no puede modificar la agenda aunque algo falle en la política.
@@ -544,7 +557,7 @@ OPENAI_API_KEY=
 
 # Conectores
 MONDAY_API_TOKEN=
-GOOGLE_OAUTH_CLIENT_FILE=./secrets/google_client.json
+OAUTH_CALLBACK_PORT=8788           # inicio de sesión de Google; clientes en secrets/google/<cuenta>_client.json
 # Las cuentas de Google y sus calendarios se declaran en config/connectors.yaml (6.3.1)
 CALENDAR_WRITE_ENABLED=false        # true solo si se habilita CU-11
 
@@ -581,6 +594,7 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H0 | Esqueleto, configuración, `asistente doctor`, fábrica de modelos, `Dockerfile` y `compose.yaml` | Un mensaje de prueba responde con el proveedor configurado, también dentro del contenedor. **Cerrado** con OpenAI |
 | H1 | Conector Monday en lectura + modo chat en la interfaz | CU-03 funciona; herramientas no clasificadas no llegan al modelo. **Cerrado** con la cuenta real de Monday |
 | H2 | Conector Google Calendar: OAuth por cuenta, solo lectura, dos cuentas | CU-02 funciona sobre la agenda combinada y sin duplicados; el token de cada cuenta se renueva solo; reiniciar el contenedor no pide volver a iniciar sesión; si una cuenta falla, la otra sigue |
+| H2b | Aprobaciones, auditoría y escritura en Asignaciones (adelantado de H4) | Crear, actualizar y comentar asignaciones solo con aprobación y solo en Asignaciones; todo queda auditado |
 | H3 | Conector Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06 funcionan; CU-01 combina las tres fuentes |
 | H4 | Aprobaciones, auditoría y escrituras | CU-05 funciona (y CU-11 si se habilita); ninguna escritura ocurre sin aprobación; todo queda auditado |
 | H5 | Voz + modo HUD (10.2) | CU-09 funciona en español en ambos modos; latencia medida y registrada; el HUD muestra escucha, consulta y respuesta |

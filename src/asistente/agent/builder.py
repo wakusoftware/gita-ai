@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
+    HumanInTheLoopMiddleware,
     ModelRequest,
     SummarizationMiddleware,
     ToolCallRequest,
@@ -18,6 +19,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.types import Checkpointer
 
+from asistente.connectors.monday_boards import load_boards, render_boards
 from asistente.settings import Settings
 
 SCREEN_FORMAT = (
@@ -68,6 +70,7 @@ def render_system_prompt(settings: Settings, now: datetime | None = None) -> str
         timezone=settings.timezone,
         format_rules=SCREEN_FORMAT,
         perfil=read_perfil(settings.data_dir),
+        tableros=render_boards(load_boards(settings.config_dir)),
     )
 
 
@@ -98,25 +101,45 @@ class ToolResultCap(AgentMiddleware):
         return result
 
 
+APPROVAL_DESCRIPTION = "Acción con efecto externo: requiere tu aprobación"
+
+
 def build_agent(
     settings: Settings,
     model: BaseChatModel,
     fast_model: BaseChatModel,
     tools: list[BaseTool],
     checkpointer: Checkpointer,
+    approval_tools: list[str] | None = None,
+    tool_middleware: list[AgentMiddleware] | None = None,
 ):
     @dynamic_prompt
     def system_prompt(request: ModelRequest) -> str:
         # Fecha, hora y perfil se recalculan en cada llamada al modelo.
         return render_system_prompt(settings)
 
-    middleware = [
+    middleware: list[AgentMiddleware] = [
         system_prompt,
         SummarizationMiddleware(
             model=fast_model,
             trigger=("tokens", CONTEXT_TRIGGER_TOKENS),
             keep=("messages", 20),
         ),
-        ToolResultCap(fast_model),
     ]
+    if approval_tools:
+        # Toda herramienta `write` se pausa hasta que el usuario decide (7.4).
+        middleware.append(
+            HumanInTheLoopMiddleware(
+                interrupt_on={
+                    name: {
+                        "allowed_decisions": ["approve", "edit", "reject"],
+                        "description": APPROVAL_DESCRIPTION,
+                    }
+                    for name in approval_tools
+                },
+                description_prefix=APPROVAL_DESCRIPTION,
+            )
+        )
+    # Primero la barrera y la auditoría (envuelven la ejecución), luego el tope de resultados.
+    middleware += [*(tool_middleware or []), ToolResultCap(fast_model)]
     return create_agent(model, tools, middleware=middleware, checkpointer=checkpointer)

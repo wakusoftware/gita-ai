@@ -44,7 +44,7 @@ def test_shipped_policies_load(name):
 
 def test_monday_policy_blocks_raw_graphql_and_deletes():
     p = Policy.load(ROOT / "config" / "policies" / "monday.yaml")
-    for tool in ["all_monday_api", "all_api_write", "delete_item", "fetch_file_content"]:
+    for tool in ["all_monday_api", "all_api_write", "delete_update", "fetch_file_content"]:
         assert p.level_for(tool) is Level.BLOCKED
 
 
@@ -57,8 +57,15 @@ def test_calendar_policy_keeps_delete_blocked():
 def test_shipped_registry_loads():
     specs = {s.name: s for s in load_registry(ROOT / "config")}
     assert specs["monday"].enabled
-    args = specs["monday"].args
-    assert args[args.index("--read-only") + 1] == "true"
+    monday = Policy.load(specs["monday"].policy)
+    assert monday.write == {
+        "create_item",
+        "change_item_column_values",
+        "create_update",
+        "delete_item",
+    }
+    for batch in ("create_items", "update_items", "create_updates", "move_item_to_group"):
+        assert monday.level_for(batch) is Level.BLOCKED
     assert [a.id for a in specs["calendar"].accounts] == ["personal", "asistente"]
 
 

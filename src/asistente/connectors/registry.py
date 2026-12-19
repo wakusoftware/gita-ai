@@ -30,7 +30,15 @@ class ServerManagedOAuth(_Strict):
     type: Literal["server_managed_oauth"]
 
 
-Auth = Annotated[EnvTokenAuth | GoogleOAuth | ServerManagedOAuth, Field(discriminator="type")]
+class NoAuth(_Strict):
+    """Sin credenciales (servidores simulados en pruebas)."""
+
+    type: Literal["none"]
+
+
+Auth = Annotated[
+    EnvTokenAuth | GoogleOAuth | ServerManagedOAuth | NoAuth, Field(discriminator="type")
+]
 
 
 class Account(_Strict):
@@ -40,6 +48,9 @@ class Account(_Strict):
 
 
 class ConnectorSpec(_Strict):
+    """Un servidor MCP. Con `accounts`, una conexión por cuenta; en stdio, `{account}` en
+    los argumentos se reemplaza por el id de la cuenta."""
+
     name: str
     enabled: bool = True
     zone: Zone

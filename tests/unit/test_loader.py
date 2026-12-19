@@ -42,7 +42,7 @@ async def test_tool_call_goes_through_persistent_session(settings):
     manager = await start(settings)
     try:
         tool = next(t for t in manager.tools if t.name == "get_board_items_page")
-        result = await tool.ainvoke({"board_id": "1001"})
+        result = await tool.ainvoke({"boardId": 1001})
         assert "Migración de base de datos" in str(result)
         assert manager.connector_of("get_board_items_page") == "monday"
     finally:

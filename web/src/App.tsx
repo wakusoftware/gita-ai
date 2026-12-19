@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  fetchApprovals,
   fetchStatus,
   fetchThread,
   fetchThreads,
   streamChat,
+  streamDecision,
+  type Approval,
+  type ApprovalAction,
+  type ChatEvent,
+  type Decision,
+  type PendingApproval,
   type Status,
   type StoredMessage,
   type Thread,
@@ -14,7 +21,15 @@ import {
 
 type Turn =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; tools: ToolTrace[]; error?: string; pending?: boolean };
+  | {
+      role: "assistant";
+      text: string;
+      tools: ToolTrace[];
+      error?: string;
+      pending?: boolean;
+      approval?: Approval;
+      resolved?: string; // resumen de la decisión tomada sobre la aprobación
+    };
 
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -24,11 +39,13 @@ export default function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
 
   const refreshThreads = useCallback(() => {
     fetchThreads().then(setThreads).catch(() => undefined);
+    fetchApprovals().then(setApprovals).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -46,7 +63,13 @@ export default function App() {
     if (busy) return;
     const t = await fetchThread(id);
     setThreadId(id);
-    setTurns(fromStored(t.messages));
+    const restored = fromStored(t.messages);
+    if (t.pending_approval) {
+      const last = restored[restored.length - 1];
+      if (last?.role === "assistant") last.approval = t.pending_approval;
+      else restored.push({ role: "assistant", text: "", tools: [], approval: t.pending_approval });
+    }
+    setTurns(restored);
   };
 
   const newThread = () => {
@@ -67,56 +90,72 @@ export default function App() {
       return next;
     });
 
+  const applyEvent = (e: ChatEvent) => {
+    switch (e.event) {
+      case "thread":
+        setThreadId(e.data.id);
+        break;
+      case "token":
+        updateLast((t) => (t.text += e.data.text));
+        break;
+      case "tool_start":
+        updateLast((t) => t.tools.push({ ...e.data, done: false }));
+        break;
+      case "tool_end":
+        updateLast((t) => {
+          const i = t.tools.findIndex((x) => x.id === e.data.id);
+          if (i >= 0) t.tools[i] = { ...t.tools[i], ...e.data, done: true };
+        });
+        break;
+      case "approval":
+        updateLast((t) => (t.approval = e.data));
+        break;
+      case "error":
+        updateLast((t) => (t.error = e.data.message));
+        break;
+      case "done":
+        updateLast((t) => (t.pending = false));
+        break;
+    }
+  };
+
+  const run = async (start: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await start();
+    } catch (err) {
+      if ((err as Error).name !== "AbortError")
+        updateLast((t) => (t.error = `Error: ${(err as Error).message}`));
+    } finally {
+      updateLast((t) => (t.pending = false));
+      setBusy(false);
+      refreshThreads();
+    }
+  };
+
   const send = async () => {
     const message = input.trim();
     if (!message || busy) return;
     setInput("");
-    setBusy(true);
     setTurns((prev) => [
       ...prev,
       { role: "user", text: message },
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
     abort.current = new AbortController();
-    try {
-      await streamChat(
-        message,
-        threadId,
-        (e) => {
-          switch (e.event) {
-            case "thread":
-              setThreadId(e.data.id);
-              break;
-            case "token":
-              updateLast((t) => (t.text += e.data.text));
-              break;
-            case "tool_start":
-              updateLast((t) => t.tools.push({ ...e.data, done: false }));
-              break;
-            case "tool_end":
-              updateLast((t) => {
-                const i = t.tools.findIndex((x) => x.id === e.data.id);
-                if (i >= 0) t.tools[i] = { ...t.tools[i], ...e.data, done: true };
-              });
-              break;
-            case "error":
-              updateLast((t) => (t.error = e.data.message));
-              break;
-            case "done":
-              updateLast((t) => (t.pending = false));
-              break;
-          }
-        },
-        abort.current.signal,
-      );
-    } catch (err) {
-      if ((err as Error).name !== "AbortError")
-        updateLast((t) => (t.error = `Error de conexión: ${(err as Error).message}`));
-    } finally {
-      updateLast((t) => (t.pending = false));
-      setBusy(false);
-      refreshThreads();
-    }
+    await run(() => streamChat(message, threadId, applyEvent, abort.current?.signal));
+  };
+
+  const decide = async (decisions: Decision[], summary: string) => {
+    if (!threadId || busy) return;
+    // La tarjeta queda resuelta y la continuación del asistente va en un turno nuevo.
+    setTurns((prev) => [
+      ...prev.map((t) =>
+        t.role === "assistant" && t.approval && !t.resolved ? { ...t, resolved: summary } : t,
+      ),
+      { role: "assistant", text: "", tools: [], pending: true },
+    ]);
+    await run(() => streamDecision(threadId, decisions, applyEvent));
   };
 
   const stop = () => abort.current?.abort();
@@ -128,6 +167,15 @@ export default function App() {
         <button className="new" onClick={newThread} disabled={busy}>
           + Nueva conversación
         </button>
+        {approvals.length > 0 && (
+          <button
+            className="pending-count"
+            onClick={() => openThread(approvals[0].thread_id)}
+            title={approvals.map((a) => a.title).join("\n")}
+          >
+            {approvals.length} {approvals.length === 1 ? "aprobación pendiente" : "aprobaciones pendientes"}
+          </button>
+        )}
         <nav className="threads">
           {threads.map((t) => (
             <button
@@ -163,6 +211,14 @@ export default function App() {
                   <Markdown remarkPlugins={[remarkGfm]}>{t.text}</Markdown>
                 ) : (
                   t.pending && <span className="thinking">Consultando…</span>
+                )}
+                {t.approval && (
+                  <ApprovalCard
+                    approval={t.approval}
+                    resolved={t.resolved}
+                    disabled={busy}
+                    onDecide={decide}
+                  />
                 )}
                 {t.error && <div className="error">{t.error}</div>}
               </div>
@@ -275,4 +331,169 @@ function fromStored(messages: StoredMessage[]): Turn[] {
     }
   }
   return turns;
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  create_item: "Crear asignación",
+  change_item_column_values: "Actualizar asignación",
+  create_update: "Comentar en asignación",
+  delete_item: "Eliminar asignación (va a la papelera de Monday 30 días)",
+};
+
+const DESTRUCTIVE = new Set(["delete_item"]);
+
+function ApprovalCard({
+  approval,
+  resolved,
+  disabled,
+  onDecide,
+}: {
+  approval: Approval;
+  resolved?: string;
+  disabled: boolean;
+  onDecide: (d: Decision[], summary: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(() =>
+    JSON.stringify(approval.actions.map((a) => a.args), null, 2),
+  );
+  const [comment, setComment] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const blocked = approval.actions.some((a) => a.blocked_reason);
+
+  if (resolved) return <div className="approval resolved">{resolved}</div>;
+
+  const approve = () =>
+    onDecide(
+      approval.actions.map(() => ({ type: "approve" })),
+      "✓ Aprobado",
+    );
+  const reject = () =>
+    onDecide(
+      approval.actions.map(() => ({ type: "reject", message: comment.trim() || undefined })),
+      `✗ Rechazado${comment.trim() ? `: ${comment.trim()}` : ""}`,
+    );
+  const saveEdit = () => {
+    try {
+      const parsed = JSON.parse(draft) as Record<string, unknown>[];
+      if (!Array.isArray(parsed) || parsed.length !== approval.actions.length)
+        throw new Error(`Se esperaba una lista con ${approval.actions.length} elemento(s).`);
+      setParseError(null);
+      onDecide(
+        parsed.map((args) => ({ type: "edit", args })),
+        "✎ Editado y aprobado",
+      );
+    } catch (e) {
+      setParseError((e as Error).message);
+    }
+  };
+
+  return (
+    <div
+      className={
+        approval.actions.some((a) => DESTRUCTIVE.has(a.name)) ? "approval destructive" : "approval"
+      }
+    >
+      <div className="approval-title">Requiere tu aprobación</div>
+      {approval.actions.map((a, i) => (
+        <ActionPreview key={i} action={a} />
+      ))}
+      {editing && (
+        <>
+          <textarea
+            className="approval-edit"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={Math.min(16, draft.split("\n").length + 1)}
+          />
+          {parseError && <div className="error">{parseError}</div>}
+        </>
+      )}
+      {rejecting && (
+        <input
+          className="approval-comment"
+          placeholder="Motivo del rechazo (opcional, se lo paso al asistente)"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+        />
+      )}
+      <div className="approval-buttons">
+        {!editing && !rejecting && (
+          <>
+            <button className="ok" onClick={approve} disabled={disabled || blocked}>
+              Aprobar
+            </button>
+            <button onClick={() => setEditing(true)} disabled={disabled || blocked}>
+              Editar
+            </button>
+            <button className="bad" onClick={() => setRejecting(true)} disabled={disabled}>
+              Rechazar
+            </button>
+          </>
+        )}
+        {editing && (
+          <>
+            <button className="ok" onClick={saveEdit} disabled={disabled}>
+              Guardar y aprobar
+            </button>
+            <button onClick={() => setEditing(false)}>Cancelar</button>
+          </>
+        )}
+        {rejecting && (
+          <>
+            <button className="bad" onClick={reject} disabled={disabled}>
+              Confirmar rechazo
+            </button>
+            <button onClick={() => setRejecting(false)}>Cancelar</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActionPreview({ action }: { action: ApprovalAction }) {
+  const { columnValues, body, ...rest } = action.args as Record<string, unknown>;
+  let columns: Record<string, unknown> | null = null;
+  if (typeof columnValues === "string") {
+    try {
+      columns = JSON.parse(columnValues) as Record<string, unknown>;
+    } catch {
+      columns = { columnValues };
+    }
+  } else if (columnValues && typeof columnValues === "object") {
+    columns = columnValues as Record<string, unknown>;
+  }
+  return (
+    <div className="action">
+      <div className="action-head">
+        <strong>{ACTION_LABELS[action.name] ?? action.name}</strong>
+        <code>
+          {action.connector ? `${action.connector} · ` : ""}
+          {action.name}
+        </code>
+      </div>
+      {action.blocked_reason && (
+        <div className="error">No se puede aprobar: {action.blocked_reason}</div>
+      )}
+      <dl>
+        {Object.entries(rest).map(([k, v]) => (
+          <Field key={k} name={k} value={v} />
+        ))}
+        {columns &&
+          Object.entries(columns).map(([k, v]) => <Field key={k} name={`columna ${k}`} value={v} />)}
+        {typeof body === "string" && <Field name="comentario" value={body} />}
+      </dl>
+    </div>
+  );
+}
+
+function Field({ name, value }: { name: string; value: unknown }) {
+  return (
+    <>
+      <dt>{name}</dt>
+      <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+    </>
+  );
 }

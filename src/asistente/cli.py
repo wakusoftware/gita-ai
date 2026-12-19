@@ -202,9 +202,42 @@ def run() -> None:
 
 
 @app.command()
-def login(connector: str = typer.Argument(..., help="calendar | plaud")) -> None:
-    """Inicia sesión OAuth de un conector."""
-    _pending("H2" if connector == "calendar" else "H3")
+def login(
+    connector: str = typer.Argument(..., help="calendar | plaud"),
+    account: str = typer.Option(None, "--account", "-a", help="Cuenta de Google (calendar)"),
+) -> None:
+    """Inicia sesión OAuth de un conector (una vez por cuenta de Google)."""
+    if connector != "calendar":
+        _pending("H3")
+    from asistente.connectors.google_oauth import GoogleAuthError
+    from asistente.connectors.loader import google_auth_for
+    from asistente.connectors.registry import load_registry
+
+    settings = Settings()
+    spec = next((s for s in load_registry(settings.config_dir) if s.name == "calendar"), None)
+    if spec is None or not spec.accounts:
+        typer.echo("No hay cuentas de calendario en config/connectors.yaml.")
+        raise typer.Exit(1)
+    ids = [a.id for a in spec.accounts]
+    if account not in ids:
+        typer.echo(f"Indica la cuenta con --account: {' | '.join(ids)}")
+        raise typer.Exit(1)
+
+    target = next(a for a in spec.accounts if a.id == account)
+    others = {
+        e
+        for a in spec.accounts
+        if a.id != account and (e := google_auth_for(spec, a, settings).email())
+    }
+    auth = google_auth_for(spec, target, settings)
+    typer.echo(f"Inicio de sesión de Google para la cuenta '{target.label}'.")
+    try:
+        # En el contenedor se escucha en 0.0.0.0; el navegador vuelve a 127.0.0.1:<puerto>.
+        email = auth.login(settings.oauth_callback_port, bind_addr=settings.app_host, taken=others)
+    except GoogleAuthError as exc:
+        typer.echo(typer.style(f"✗ {exc}", fg="red"))
+        raise typer.Exit(1) from None
+    typer.echo(typer.style(f"✓ Sesión guardada para {email} ({auth.token_file}).", fg="green"))
 
 
 @app.command()

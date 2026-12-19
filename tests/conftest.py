@@ -35,6 +35,30 @@ def config_dir(tmp_path: Path) -> Path:
     write_registry(cfg, {"monday": fake_monday_spec()})
     real_policy = ROOT / "config" / "policies" / "monday.yaml"
     (cfg / "policies" / "monday.yaml").write_text(real_policy.read_text())
+    # Tablero 1001 del Monday simulado habilitado para escritura; el 2002, no.
+    (cfg / "monday_boards.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "boards": [
+                    {
+                        "key": "asignaciones",
+                        "id": 1001,
+                        "name": "Proyecto Core Bancario",
+                        "writable": True,
+                        "purpose": "Tareas de prueba.",
+                        "pending_rule": "Todo lo que no esté Completada.",
+                        "columns": {
+                            "status": "Estado (status): En curso | Bloqueado | Completada",
+                            "priority": "Prioridad (status): Alta | Media | Baja",
+                            "person": "Responsable (people)",
+                            "date": "Entrega (date)",
+                        },
+                    },
+                    {"key": "otro", "id": 2002, "name": "Otro", "writable": False},
+                ]
+            }
+        )
+    )
     return cfg
 
 

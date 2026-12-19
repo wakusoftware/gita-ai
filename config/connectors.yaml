@@ -7,14 +7,15 @@ connectors:
     transport: stdio
     # Instalado desde mcp/package-lock.json (versiones fijadas, también las transitivas).
     command: mcp/node_modules/.bin/mcp-server-monday-api
-    # --read-only: segunda barrera mientras no existan aprobaciones (H4).
-    # El servidor espera un valor tras la bandera: "--read-only" solo se ignora.
-    args: ["--read-only", "true"]
+    # Sin --read-only: la escritura está permitida solo para las herramientas `write` de la
+    # política, siempre con aprobación, y solo en tableros `writable` (monday_boards.yaml).
+    # (Si se vuelve a usar: el servidor exige "--read-only true"; la bandera sola se ignora.)
+    args: []
     auth: { type: env_token, var: MONDAY_API_TOKEN, pass_as: MONDAY_TOKEN }
     policy: policies/monday.yaml
 
   calendar:
-    enabled: false            # H2
+    enabled: true
     zone: external
     transport: http
     url: https://calendarmcp.googleapis.com/mcp/v1

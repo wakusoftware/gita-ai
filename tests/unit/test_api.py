@@ -27,7 +27,7 @@ def scripted_turn() -> list[AIMessage]:
     return [
         AIMessage(
             "",
-            tool_calls=[{"id": "c1", "name": "get_board_items_page", "args": {"board_id": "1001"}}],
+            tool_calls=[{"id": "c1", "name": "get_board_items_page", "args": {"boardId": 1001}}],
         ),
         AIMessage("El proyecto tiene una tarea bloqueada: Pruebas de carga."),
     ]

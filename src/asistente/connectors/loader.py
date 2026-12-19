@@ -14,8 +14,15 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 
 from asistente.connectors.auth import MissingCredential, server_env
+from asistente.connectors.google_oauth import GoogleAccountAuth, GoogleAuthError
 from asistente.connectors.policy import Level, Policy
-from asistente.connectors.registry import ConnectorSpec, ZoneViolation, check_zone
+from asistente.connectors.registry import (
+    Account,
+    ConnectorSpec,
+    GoogleOAuth,
+    ZoneViolation,
+    check_zone,
+)
 from asistente.settings import Settings, Zone
 
 log = logging.getLogger(__name__)
@@ -46,21 +53,48 @@ class ConnectorStatus:
 @dataclass
 class LoadedConnector:
     spec: ConnectorSpec
+    account: Account | None
     policy: Policy
     tools: list[BaseTool]
 
 
-def _connection(spec: ConnectorSpec, settings: Settings) -> dict:
+def connection_name(spec: ConnectorSpec, account: Account | None) -> str:
+    return f"{spec.name}_{account.id}" if account else spec.name
+
+
+def tool_prefix(spec: ConnectorSpec, account: Account | None) -> str:
+    # Con varias cuentas el nombre lleva la cuenta: calendar_personal__list_events.
+    return f"{connection_name(spec, account)}__" if account else ""
+
+
+def google_auth_for(spec: ConnectorSpec, account: Account, settings: Settings) -> GoogleAccountAuth:
+    if not isinstance(spec.auth, GoogleOAuth):
+        raise ValueError(f"El conector '{spec.name}' no usa OAuth de Google.")
+    return GoogleAccountAuth(settings.secrets_dir, account.id, spec.auth.scopes)
+
+
+async def _connection(spec: ConnectorSpec, account: Account | None, settings: Settings) -> dict:
     if spec.transport == "stdio":
         if not spec.command:
             raise ValueError(f"El conector '{spec.name}' usa stdio y no define command.")
+        args = [a.replace("{account}", account.id) if account else a for a in spec.args]
         return {
             "transport": "stdio",
             "command": spec.command,
-            "args": spec.args,
+            "args": args,
             "env": server_env(spec, settings),
         }
-    raise NotImplementedError(f"Transporte '{spec.transport}' disponible a partir de H2.")
+    if not spec.url:
+        raise ValueError(f"El conector '{spec.name}' usa http y no define url.")
+    conn: dict = {"transport": "streamable_http", "url": spec.url}
+    if isinstance(spec.auth, GoogleOAuth):
+        if account is None:
+            raise ValueError(f"El conector '{spec.name}' usa OAuth de Google y no define cuentas.")
+        auth = google_auth_for(spec, account, settings)
+        # Renovar ahora: una sesión vencida se detecta al arrancar, no en la primera pregunta.
+        await auth.access_token()
+        conn["auth"] = auth.httpx_auth()
+    return conn
 
 
 class ConnectorManager:
@@ -73,6 +107,7 @@ class ConnectorManager:
         self._stack = AsyncExitStack()
         self.loaded: dict[str, LoadedConnector] = {}
         self.status: dict[str, ConnectorStatus] = {}
+        self.levels: dict[str, Level] = {}  # nombre expuesto -> nivel en la política
 
     @property
     def tools(self) -> list[BaseTool]:
@@ -82,47 +117,76 @@ class ConnectorManager:
         for name, c in self.loaded.items():
             if any(t.name == tool_name for t in c.tools):
                 return name
+        if tool_name == "agenda_combinada":  # herramienta propia sobre todas las cuentas
+            return "calendar"
         return None
+
+    def write_tools(self) -> list[str]:
+        return [name for name, level in self.levels.items() if level is Level.WRITE]
+
+    def tool(self, name: str) -> BaseTool | None:
+        return next((t for t in self.tools if t.name == name), None)
+
+    def accounts_of(self, spec_name: str) -> list[LoadedConnector]:
+        return [c for c in self.loaded.values() if c.spec.name == spec_name and c.account]
 
     async def start(self, specs: list[ConnectorSpec]) -> None:
         for spec in specs:
-            if not spec.enabled:
-                self.status[spec.name] = ConnectorStatus(spec.name, "disabled", "deshabilitado")
-                continue
-            try:
-                await asyncio.wait_for(self._start_one(spec), STARTUP_TIMEOUT_S)
-            except (MissingCredential, ZoneViolation, NotImplementedError) as exc:
-                self.status[spec.name] = ConnectorStatus(spec.name, "error", str(exc))
-            except TimeoutError:
-                msg = f"no respondió en {STARTUP_TIMEOUT_S} s"
-                self.status[spec.name] = ConnectorStatus(spec.name, "error", msg)
-            except Exception as exc:  # noqa: BLE001 - un conector caído no detiene a los demás
-                log.exception("Fallo al arrancar el conector %s", spec.name)
-                self.status[spec.name] = ConnectorStatus(spec.name, "error", _describe(exc))
+            targets = spec.accounts or [None]
+            for account in targets:
+                name = connection_name(spec, account)
+                if not spec.enabled:
+                    self.status[name] = ConnectorStatus(name, "disabled", "deshabilitado")
+                    continue
+                try:
+                    await asyncio.wait_for(self._start_one(spec, account), STARTUP_TIMEOUT_S)
+                except (MissingCredential, ZoneViolation, GoogleAuthError, ValueError) as exc:
+                    self.status[name] = ConnectorStatus(name, "error", str(exc))
+                except TimeoutError:
+                    msg = f"no respondió en {STARTUP_TIMEOUT_S} s"
+                    self.status[name] = ConnectorStatus(name, "error", msg)
+                except Exception as exc:  # noqa: BLE001 - un conector caído no detiene a los demás
+                    log.exception("Fallo al arrancar el conector %s", name)
+                    self.status[name] = ConnectorStatus(name, "error", _describe(exc))
 
-    async def _start_one(self, spec: ConnectorSpec) -> None:
+    async def _start_one(self, spec: ConnectorSpec, account: Account | None) -> None:
         check_zone(spec, self._model_zone)
+        name = connection_name(spec, account)
         policy = Policy.load(spec.policy)
-        client = MultiServerMCPClient({spec.name: _connection(spec, self._settings)})
+        client = MultiServerMCPClient({name: await _connection(spec, account, self._settings)})
 
         async with AsyncExitStack() as local:
-            session = await local.enter_async_context(client.session(spec.name))
-            all_tools = await load_mcp_tools(session, server_name=spec.name)
+            session = await local.enter_async_context(client.session(name))
+            all_tools = await load_mcp_tools(session, server_name=name)
             # Éxito: la sesión pasa a vivir con la aplicación.
             self._stack.push_async_exit(local.pop_all())
 
+        # La política se aplica sobre el nombre base, igual para todas las cuentas.
         infos = [
             ToolInfo(t.name, policy.level_for(t.name), policy.is_classified(t.name))
             for t in all_tools
         ]
         allowed = [t for t in all_tools if policy.allowed(t.name, self._exposed)]
         unclassified = policy.unclassified(t.name for t in all_tools)
+        prefix = tool_prefix(spec, account)
+        for tool in allowed:
+            self.levels[prefix + tool.name] = policy.level_for(tool.name)
+            tool.name = prefix + tool.name
+            if account:
+                tool.description = f"[Cuenta: {account.label}] {tool.description}"
         if unclassified:
-            log.warning("%s: herramientas sin clasificar (bloqueadas): %s", spec.name, unclassified)
+            log.warning("%s: herramientas sin clasificar (bloqueadas): %s", name, unclassified)
 
-        self.loaded[spec.name] = LoadedConnector(spec, policy, allowed)
+        self.loaded[name] = LoadedConnector(spec, account, policy, allowed)
         detail = f"{len(allowed)} de {len(all_tools)} herramientas expuestas"
-        self.status[spec.name] = ConnectorStatus(spec.name, "ok", detail, infos)
+        if account:
+            email = (
+                google_auth_for(spec, account, self._settings).email()
+                if isinstance(spec.auth, GoogleOAuth)
+                else None
+            )
+            detail = f"{account.label}{f' ({email})' if email else ''}: {detail}"
+        self.status[name] = ConnectorStatus(name, "ok", detail, infos)
 
     async def aclose(self) -> None:
         await self._stack.aclose()

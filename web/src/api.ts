@@ -33,6 +33,23 @@ export type Status = {
 
 export type Thread = { id: string; title: string; created_at: string; updated_at: string };
 
+export type ApprovalAction = {
+  name: string;
+  args: Record<string, unknown>;
+  connector?: string | null;
+  allowed: ("approve" | "edit" | "reject")[];
+  blocked_reason?: string | null;
+};
+
+export type Approval = { interrupt_id: string; actions: ApprovalAction[] };
+
+export type PendingApproval = Approval & { thread_id: string; title: string };
+
+export type Decision =
+  | { type: "approve" }
+  | { type: "edit"; args: Record<string, unknown> }
+  | { type: "reject"; message?: string };
+
 export type StoredMessage =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; tools: ToolTrace[] }
@@ -47,30 +64,59 @@ async function get<T>(path: string): Promise<T> {
 export const fetchStatus = () => get<Status>("/api/status");
 export const fetchThreads = () => get<Thread[]>("/api/threads");
 export const fetchThread = (id: string) =>
-  get<{ id: string; messages: StoredMessage[] }>(`/api/threads/${encodeURIComponent(id)}`);
+  get<{ id: string; messages: StoredMessage[]; pending_approval: Approval | null }>(
+    `/api/threads/${encodeURIComponent(id)}`,
+  );
+export const fetchApprovals = () => get<PendingApproval[]>("/api/approvals");
 
 export type ChatEvent =
   | { event: "thread"; data: { id: string } }
   | { event: "token"; data: { text: string } }
   | { event: "tool_start"; data: ToolTrace }
   | { event: "tool_end"; data: { id: string; name: string; chars: number; ok: boolean } }
+  | { event: "approval"; data: Approval }
   | { event: "error"; data: { message: string } }
   | { event: "done"; data: Record<string, never> };
 
 // SSE sobre POST: EventSource solo admite GET, así que se lee el flujo a mano.
-export async function streamChat(
+export function streamChat(
   message: string,
   threadId: string | null,
   onEvent: (e: ChatEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const r = await fetch("/api/chat", {
+  return streamPost("/api/chat", { message, thread_id: threadId }, onEvent, signal);
+}
+
+export function streamDecision(
+  threadId: string,
+  decisions: Decision[],
+  onEvent: (e: ChatEvent) => void,
+): Promise<void> {
+  return streamPost(`/api/approvals/${encodeURIComponent(threadId)}`, { decisions }, onEvent);
+}
+
+async function streamPost(
+  path: string,
+  body: unknown,
+  onEvent: (e: ChatEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const r = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
-    body: JSON.stringify({ message, thread_id: threadId }),
+    body: JSON.stringify(body),
     signal,
   });
-  if (!r.ok || !r.body) throw new Error(`${r.status} ${r.statusText}`);
+  if (!r.ok || !r.body) {
+    let detail = `${r.status} ${r.statusText}`;
+    try {
+      detail = ((await r.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+      /* sin cuerpo JSON */
+    }
+    throw new Error(detail);
+  }
 
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

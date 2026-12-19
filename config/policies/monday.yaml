@@ -1,5 +1,5 @@
 # Monday (sección 6.5). Verificado con `asistente tools` contra monday-api-mcp 3.3.1
-# (agent-toolkit 5.80.10) en modo --read-only. Lo no listado queda bloqueado.
+# (agent-toolkit 5.80.10). Lo no listado queda bloqueado.
 
 read:
   - get_board_info
@@ -20,17 +20,19 @@ read:
   - get_sprint_summary
   - get_column_type_info
 
-# Se exponen solo cuando existan las aprobaciones (H4).
+# Siempre con aprobación y solo en tableros `writable` (config/monday_boards.yaml).
 write:
   - create_item
-  - create_items
   - change_item_column_values
-  - update_items
   - create_update
-  - create_updates
-  - move_item_to_group
+  - delete_item            # va a la papelera de Monday (30 días); solo Asignaciones
 
 blocked:
+  # Escrituras en lote: cada entrada puede apuntar a otro tablero.
+  - create_items
+  - update_items
+  - create_updates
+  - move_item_to_group
   # GraphQL crudo: puede leer o modificar cualquier cosa.
   - all_monday_api
   - all_api_read
@@ -38,7 +40,6 @@ blocked:
   - get_graphql_schema
   - get_type_details
   # Borrado y deshacer.
-  - delete_item
   - delete_update
   - delete_column
   - delete_object_schema
@@ -85,3 +86,20 @@ blocked:
   - get_automation_statistics
   - get_monday_knowledge
   - link_board_items_workflow
+  # Escrituras fuera del alcance (aparecen sin --read-only).
+  - add_content_to_doc
+  - create_custom_activity
+  - create_doc
+  - create_form
+  - create_form_submission
+  - create_object_schema
+  - create_timeline_item
+  - create_update_in_monday
+  - form_questions_editor
+  - manage_object_schema_board_connection
+  - manage_object_schema_columns
+  - set_object_schema_column_active_state
+  - update_assets_on_item
+  - update_doc
+  - update_form
+  - update_object_schema

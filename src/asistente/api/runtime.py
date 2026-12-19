@@ -8,14 +8,18 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from asistente.agent.builder import build_agent
 from asistente.api.threads import ThreadStore
+from asistente.audit.store import AuditStore, GuardAndAudit
+from asistente.connectors.agenda import build_agenda_tool
 from asistente.connectors.loader import ConnectorManager
+from asistente.connectors.monday_boards import load_boards, writable_board_ids
 from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
+from asistente.connectors.write_guard import WriteGuard, item_lookup_via
 from asistente.llm.factory import ModelProfile, build_chat_model
 from asistente.settings import Settings
 
-# Las herramientas `write` se exponen cuando existan las aprobaciones (H4).
-EXPOSED_LEVELS = frozenset({Level.READ})
+# Las herramientas `write` se exponen siempre detrás de una aprobación (7.4).
+EXPOSED_LEVELS = frozenset({Level.READ, Level.WRITE})
 
 
 @dataclass
@@ -24,6 +28,8 @@ class Runtime:
     main: ModelProfile
     connectors: ConnectorManager
     threads: ThreadStore
+    audit: AuditStore
+    guard: WriteGuard | None
     agent: object
     _stack: AsyncExitStack
 
@@ -48,13 +54,38 @@ async def start_runtime(
         await checkpointer.setup()
         threads = ThreadStore(conn)
         await threads.setup()
+        audit = AuditStore(conn)
+        await audit.setup()
 
         connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS)
         stack.push_async_callback(connectors.aclose)
         await connectors.start(load_registry(settings.config_dir))
 
-        agent = build_agent(settings, main.model, fast.model, connectors.tools, checkpointer)
+        tools = list(connectors.tools)
+        agenda = build_agenda_tool(connectors)
+        if agenda:
+            # Una sola agenda (D12): el modelo no ve el listado por cuenta, solo la vista unificada.
+            tools = [t for t in tools if not t.name.endswith("__list_events")] + [agenda]
+        guard = build_guard(settings, connectors)
+        agent = build_agent(
+            settings,
+            main.model,
+            fast.model,
+            tools,
+            checkpointer,
+            approval_tools=connectors.write_tools(),
+            tool_middleware=[GuardAndAudit(audit, guard, connectors.connector_of)],
+        )
     except BaseException:
         await stack.aclose()
         raise
-    return Runtime(settings, main, connectors, threads, agent, stack)
+    return Runtime(settings, main, connectors, threads, audit, guard, agent, stack)
+
+
+def build_guard(settings: Settings, connectors: ConnectorManager) -> WriteGuard | None:
+    """Barrera de escritura en Monday: solo tableros `writable` de monday_boards.yaml."""
+    reader = connectors.tool("get_board_items_page")
+    if reader is None:
+        return None
+    boards = writable_board_ids(load_boards(settings.config_dir))
+    return WriteGuard(boards, item_lookup_via(reader))

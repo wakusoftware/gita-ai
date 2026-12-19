@@ -106,3 +106,35 @@ code, pre { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-
   color: #04101d; font-weight: 600; cursor: pointer;
 }
 .composer button:disabled { opacity: 0.4; cursor: default; }
+
+/* Aprobaciones */
+.pending-count {
+  padding: 8px 10px; border: 1px solid var(--warn); border-radius: 6px;
+  background: rgba(210, 153, 34, 0.12); color: var(--warn); cursor: pointer; text-align: left;
+  font-weight: 600;
+}
+.approval {
+  margin: 10px 0; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px;
+  background: rgba(210, 153, 34, 0.06);
+}
+.approval.resolved { border-color: var(--border); background: var(--panel); color: var(--muted); padding: 6px 12px; }
+.approval-title { color: var(--warn); font-weight: 600; margin-bottom: 8px; text-transform: uppercase; font-size: 0.8em; letter-spacing: 0.06em; }
+.action { margin-bottom: 10px; }
+.action-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.action-head code { color: var(--muted); }
+.action dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 0.9em; }
+.action dt { color: var(--muted); }
+.action dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.approval-edit, .approval-comment {
+  width: 100%; margin: 6px 0; padding: 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg); font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 0.85em;
+}
+.approval-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.approval-buttons button {
+  padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer;
+}
+.approval-buttons button.ok { background: var(--ok); border-color: var(--ok); color: #04130a; font-weight: 600; }
+.approval-buttons button.bad { border-color: var(--bad); color: var(--bad); }
+.approval-buttons button:disabled { opacity: 0.4; cursor: default; }
+.approval.destructive { border-color: var(--bad); background: rgba(248, 81, 73, 0.07); }
+.approval.destructive .approval-title { color: var(--bad); }

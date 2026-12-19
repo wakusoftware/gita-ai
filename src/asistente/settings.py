@@ -52,7 +52,8 @@ class Settings(BaseSettings):
 
     # Conectores
     monday_api_token: SecretStr | None = None
-    google_oauth_client_file: Path = Path("./secrets/google_client.json")
+    secrets_dir: Path = Path("./secrets")
+    oauth_callback_port: int = 8788  # inicio de sesión de Google (cliente Desktop app)
     calendar_write_enabled: bool = False
 
     # Briefing

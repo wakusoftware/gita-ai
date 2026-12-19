@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: **H0** cerrado; **H1** (Monday en lectura + chat web) construido, pendiente de probar con una cuenta real de Monday.
+> Estado: **H0** y **H1** cerrados; **H2** (Google Calendar, dos cuentas) y **aprobaciones + escritura en Asignaciones** en revisión. Siguiente: Plaud.
 
 ## Requisitos
 
@@ -53,6 +53,20 @@ docker compose run --rm asistente asistente tools
 - `data/`, `secrets/` y `config/` se montan como volúmenes: sobreviven a reconstruir la imagen.
 - El puerto se publica solo en `127.0.0.1:8787`; no es accesible desde otros equipos.
 - El contenedor corre con un usuario sin privilegios.
+
+## Google Calendar (una vez por cuenta)
+
+Para cada cuenta (`personal` y `asistente`), con esa cuenta de Google abierta en el navegador:
+
+1. Abre la [configuración rápida de uso personal](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true) (tipo **Desktop app**), crea el proyecto y el cliente, y deja marcado **"Use this client for an AI-powered agent"**.
+2. Descarga el JSON del cliente y guárdalo como `secrets/google/personal_client.json` (o `asistente_client.json`).
+3. Inicia sesión:
+
+```sh
+docker compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calendar --account personal
+```
+
+Abre el enlace que aparece, entra con la cuenta correspondiente y acepta. El token queda en `secrets/google/<cuenta>.json` y se renueva solo.
 
 ## Desarrollo
 

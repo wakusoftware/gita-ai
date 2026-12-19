@@ -1,0 +1,45 @@
+# Tableros clave de Monday: se inyectan en el prompt de sistema para que el asistente
+# no tenga que explorar su estructura en cada pregunta.
+# `writable: true` marca los únicos tableros donde se permite escribir (con aprobación).
+
+boards:
+  - key: asignaciones
+    id: 18422522869
+    name: Asignaciones
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18422522869
+    writable: true
+    purpose: >
+      Tablero principal de tareas, compromisos y entregables operativos vinculados a
+      proyectos. Aquí el usuario registra cada instrucción de tarea que da; el responsable
+      suele ser otra persona de su equipo.
+    pending_rule: >
+      "Pendiente" = todo elemento cuyo Estado NO sea "Completada" (En curso, Pendiente,
+      Bloqueada, Vencida o vacío), de cualquier responsable. Ordena: vencidas primero
+      (Estado "Vencida" o fecha de Entrega pasada), luego bloqueadas, luego por fecha de
+      Entrega más próxima; las que no tienen fecha, al final.
+    columns:
+      name: "Nombre de la asignación"
+      color_mm5b5cbt: "Estado (status): En curso | Pendiente | Bloqueada | Vencida | Completada"
+      multiple_person_mm5bz16e: "Responsable (people). Para asignar, obtén el id con list_users_and_teams"
+      date_mm5bwdcg: "Entrega (date): fecha compromiso"
+      color_mm5b8tfa: "Prioridad (status): Alta | Media | Baja"
+      dropdown_mm5eg6yt: "Gerencia (dropdown, una opción): GSI | GITA | Proyectos Especiales"
+      board_relation_mm5brqw2: "Proyecto (relación con el tablero Proyectos GITA 18422522860)"
+      board_relation_mm5b7whr: "Eventos vinculados (relación con el tablero de eventos 18422522875)"
+      text_mm5exhj3: "Observaciones (texto)"
+      date_mm5f17ps: "Fecha de Asignación (date)"
+      color_mm5fyzm: "Aceptación (status, la marca el responsable): Aceptada | Rechazada | ¿Aceptar | Rechazar?"
+      color_mm5gc36q: "Rendición (status, la marca el responsable): Pendiente de Entrega | Entregado | No Entregado"
+      color_mm5gh0h5: "Revisión Gerencia (status, exclusiva del dueño del tablero): Pendiente de revisión | Aceptada | Rechazada"
+    on_create: >
+      Al crear una asignación: Estado "Pendiente" y Fecha de Asignación = hoy, salvo que el
+      usuario indique otra cosa. No toques Aceptación ni Rendición (las marca el
+      responsable). Si el usuario no dice responsable, fecha de entrega, prioridad o
+      gerencia, pregúntale antes de proponer la creación, o déjalos vacíos si te lo indica.
+
+  - key: proyectos
+    id: 18422522860
+    name: Proyectos GITA
+    url: https://gerenciainnovacion00s-team.monday.com/boards/18422522860
+    writable: false
+    purpose: Fichas de proyecto (fase, riesgo, cronograma, responsable). Solo lectura.
