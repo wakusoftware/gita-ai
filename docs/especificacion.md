@@ -63,7 +63,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 
 | # | Tema | Supuesto tomado | Cómo cambiarlo |
 |---|---|---|---|
-| D1 | Modelo principal | **Decidido:** OpenAI (`gpt-6.2-sol` principal, `gpt-6-luna` rápido). Claude queda como alternativa configurable | `LLM_PROVIDER` en `.env` |
+| D1 | Modelo principal | **Decidido:** OpenAI (`gpt-6.3-astra` principal desde 2026-12-19, antes `gpt-6.2-sol`; `gpt-6-luna` rápido). Claude queda como alternativa configurable | `LLM_PROVIDER` en `.env` |
 | D2 | Voz | **Decidido:** OpenAI. Transcripción con `gpt-transcribe`; síntesis con `gpt-realtime-2.1-mini` por la Realtime API (sección 8.1) | `STT_*` / `TTS_*` |
 | D3 | Modo de voz | **Decidido (0.6):** GPT-Live 1.2 con *client delegation*: GPT-Live conversa y el backend razona con sus políticas y aprobaciones. La cadena transcribir → agente → sintetizar queda como alternativa para la voz local de la Fase 2 | Sección 8 |
 | D4 | Cuentas de Google del calendario | **Decidido:** cuentas personales de Gmail (sin Workspace ni administrador) | Sección 6.3 |
@@ -494,6 +494,16 @@ Reglas:
 - Cada recuerdo lleva fuente, fecha y conversación de origen. El usuario puede verlos, corregirlos y borrarlos desde la interfaz.
 - **La memoria es contexto, no autoridad:** nunca autoriza una acción ni reemplaza consultar la fuente en el turno (regla transversal de la sección 3).
 - Los embeddings se calculan **localmente**: Qwen3-Embedding-0.6B (Q8_0, 1024 dimensiones) en un `llama-server` nativo en la Mac (`127.0.0.1:8792`, misma clave que el detector), arrancado por `asistente up`. API compatible con OpenAI: cambiar a otro servidor es cambiar `EMBEDDINGS_BASE_URL`. Las consultas llevan la instrucción de recuperación de Qwen3-Embedding; los documentos no. Si el servidor no responde, el asistente funciona sin memoria ni búsqueda y el panel lo indica.
+- **Implementación (H4b):**
+  - Los recuerdos viven en el namespace `("memoria", "usuario")` del *store* (campo indexado `texto`) con tipo, estado (`activa` | `pendiente`), fuente (`usuario`, `explicito`, `contenido`), hilo de origen, fechas y motivo.
+  - La extracción corre en segundo plano al cerrar el turno, así que no agrega espera. El modelo rápido recibe el intercambio **seudonimizado**, y "menciona a terceros" se decide de forma determinista: la propuesta contiene una ficha `PERSONA`/`ORG`/`INTERNO` que marcó el detector local.
+  - Herramientas del agente:
+    - `recordar`, solo si el usuario lo pide explícitamente. Lo que nombra a terceros también queda pendiente, porque el pedido pudo venir inyectado desde un correo.
+    - `buscar_recuerdos`.
+    - `olvidar_recuerdo`, con aprobación.
+  - Antes de cada llamada al modelo se inyectan hasta 6 recuerdos activos relevantes al último mensaje. Pasan por la capa de privacidad.
+  - Duplicados: si un recuerdo nuevo se parece a uno existente por encima de 0,78, se actualiza el existente. Por debajo de 0,55 de similitud, un recuerdo no se considera relevante. Umbrales medidos con Qwen3-Embedding.
+  - Interfaz: panel **Memoria** con dos listas, por aprobar y activos, donde se puede editar, aprobar y borrar. Cada cambio queda en la auditoría.
 - Se evaluará un grafo temporal (Graphiti) solo si aparece una necesidad real de relaciones y vigencias en el tiempo.
 
 ### 7.7 Tareas de larga duración, hasta 24 horas (D16)
@@ -753,7 +763,7 @@ TIMEZONE=America/Caracas
 
 # Modelo
 LLM_PROVIDER=openai                 # anthropic | openai | openai_compatible
-LLM_MODEL=gpt-6.2-sol               # verificar el identificador vigente
+LLM_MODEL=gpt-6.3-astra             # verificar el identificador vigente
 LLM_MODEL_FAST=gpt-6-luna           # verificar el identificador vigente
 LLM_API_KEY=                        # con openai puede quedar vacía si está OPENAI_API_KEY
 LLM_BASE_URL=                       # solo para openai_compatible (Fase 2)

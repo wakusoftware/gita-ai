@@ -52,6 +52,11 @@ class Decision(BaseModel):
         return out
 
 
+class MemoryEdit(BaseModel):
+    texto: str = Field(min_length=3, max_length=1000)
+    tipo: str | None = None
+
+
 class DecisionRequest(BaseModel):
     decisions: list[Decision] = Field(min_length=1)
 
@@ -95,6 +100,8 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
             "privacy": rt.privacy.status(),
             "storage": {"database": rt.database, "memory": rt.memory_status},
             "assistant": settings.assistant_name,
+            # Nombre de pila del dueño para el saludo (config/privacy.yaml → owner.names).
+            "user": (rt.privacy.config.owner_names or [""])[0].split(" ")[0] or None,
             "model": {"provider": rt.main.provider.value, "name": rt.main.name},
             "connectors": [
                 {
@@ -189,6 +196,47 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
     ) -> list[dict[str, Any]]:
         return await rt.audit.list(limit=min(limit, 1000), thread_id=thread_id)
 
+    # --- memoria (7.6): ver, corregir, aprobar y borrar recuerdos ---------------------
+
+    def _bank(rt: Runtime):
+        if rt.memory is None:
+            raise HTTPException(status_code=503, detail="Memoria no disponible (embeddings).")
+        return rt.memory
+
+    async def _audit_memory(rt: Runtime, action: str, memory_id: str) -> None:
+        await rt.audit.add(
+            AuditRow(audit_now(), None, "memoria", action, memory_id, "decision", "ok")
+        )
+
+    @app.get("/api/memories", dependencies=auth)
+    async def list_memories(rt: Runtime = Depends(runtime)) -> list[dict[str, Any]]:
+        return [m.__dict__ for m in await _bank(rt).list()]
+
+    @app.patch("/api/memories/{memory_id}", dependencies=auth)
+    async def edit_memory(
+        memory_id: str, body: MemoryEdit, rt: Runtime = Depends(runtime)
+    ) -> dict[str, Any]:
+        mem = await _bank(rt).update(memory_id, body.texto, body.tipo)
+        if not mem:
+            raise HTTPException(status_code=404, detail="Recuerdo no encontrado.")
+        await _audit_memory(rt, "editar_recuerdo", memory_id)
+        return mem.__dict__
+
+    @app.post("/api/memories/{memory_id}/approve", dependencies=auth)
+    async def approve_memory(memory_id: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        mem = await _bank(rt).approve(memory_id)
+        if not mem:
+            raise HTTPException(status_code=404, detail="Recuerdo no encontrado.")
+        await _audit_memory(rt, "aprobar_recuerdo", memory_id)
+        return mem.__dict__
+
+    @app.delete("/api/memories/{memory_id}", dependencies=auth)
+    async def delete_memory(memory_id: str, rt: Runtime = Depends(runtime)) -> dict[str, bool]:
+        if not await _bank(rt).delete(memory_id):
+            raise HTTPException(status_code=404, detail="Recuerdo no encontrado.")
+        await _audit_memory(rt, "borrar_recuerdo", memory_id)
+        return {"ok": True}
+
     @app.post("/api/chat", dependencies=auth, response_class=EventSourceResponse)
     async def chat(
         body: ChatRequest, rt: Runtime = Depends(runtime)
@@ -247,6 +295,10 @@ async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> Asy
     approval = await _pending(rt, thread_id)
     if approval:
         yield ServerSentEvent(event="approval", data=approval)
+    elif rt.extractor is not None:
+        # Turno terminado: propuesta de recuerdos en segundo plano (no agrega espera).
+        state = await rt.agent.aget_state(_config(thread_id))
+        rt.extractor.schedule(thread_id, list(state.values.get("messages", [])))
 
 
 async def _pending(rt: Runtime, thread_id: str) -> dict | None:

@@ -44,9 +44,7 @@ async def copy_sqlite(source, storage: Storage) -> dict:
         old = SqliteDatabase(conn)
         tables = {r[0] for r in await old.fetchall("SELECT name FROM sqlite_master")}
         if "threads" in tables:
-            for row in await old.fetchall(
-                "SELECT id, title, created_at, updated_at FROM threads"
-            ):
+            for row in await old.fetchall("SELECT id, title, created_at, updated_at FROM threads"):
                 await storage.db.execute(
                     "INSERT INTO threads (id, title, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",

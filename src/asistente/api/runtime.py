@@ -14,8 +14,12 @@ from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.db import open_database
 from asistente.llm.factory import ModelProfile, build_chat_model
+from asistente.memory.bank import MemoryBank
 from asistente.memory.embeddings import open_embeddings
+from asistente.memory.extract import MemoryExtractor
 from asistente.memory.migrate import migrate_from_sqlite_once
+from asistente.memory.tools import WRITE_TOOLS as MEMORY_WRITE_TOOLS
+from asistente.memory.tools import MemoryContext, build_memory_tools
 from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.settings import Settings
@@ -35,11 +39,15 @@ class Runtime:
     privacy: PrivacyEngine
     agent: object
     _stack: AsyncExitStack
-    store: object | None = None  # memoria con búsqueda semántica (H4b)
+    store: object | None = None  # store de LangGraph con índice pgvector
+    memory: MemoryBank | None = None
+    extractor: MemoryExtractor | None = None
     memory_status: dict | None = None
     database: str = "sqlite"
 
     async def aclose(self) -> None:
+        if self.extractor is not None:
+            await self.extractor.drain()
         await self._stack.aclose()
 
 
@@ -83,15 +91,25 @@ async def start_runtime(
             await privacy.detector.health()
         if privacy.enabled:
             tools.append(build_calc_tool())
+        bank = extractor = memory_mw = None
+        approvals = connectors.write_tools()
+        if storage.store is not None:
+            bank = MemoryBank(storage.store)
+            # El extractor recibe el modelo rápido sin envolver: seudonimiza por su cuenta.
+            extractor = MemoryExtractor(bank, fast.model, privacy)
+            memory_mw = MemoryContext(bank)
+            tools += build_memory_tools(bank, privacy)
+            approvals = approvals + MEMORY_WRITE_TOOLS
         agent = build_agent(
             settings,
             main.model,
             fast.model,
             tools,
             checkpointer,
-            approval_tools=connectors.write_tools(),
+            approval_tools=approvals,
             tool_middleware=[GuardAndAudit(audit, guard, connectors.connector_of)],
             privacy=privacy,
+            memory_middleware=memory_mw,
         )
     except BaseException:
         await stack.aclose()
@@ -107,6 +125,8 @@ async def start_runtime(
         agent,
         stack,
         store=storage.store,
+        memory=bank,
+        extractor=extractor,
         memory_status=memory_status,
         database=storage.db.dialect,
     )

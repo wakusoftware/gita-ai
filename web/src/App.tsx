@@ -5,6 +5,7 @@ import {
   fetchApprovals,
   fetchStatus,
   fetchThread,
+  fetchMemories,
   fetchThreads,
   streamChat,
   streamDecision,
@@ -19,6 +20,7 @@ import {
   type Thread,
   type ToolTrace,
 } from "./api";
+import { MemoryPanel } from "./Memory";
 
 type Turn =
   | { role: "user"; text: string }
@@ -41,18 +43,41 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [showMemory, setShowMemory] = useState(false);
+  const [memoryPending, setMemoryPending] = useState(0);
+
+  const refreshMemoryCount = useCallback(async () => {
+    try {
+      const items = await fetchMemories();
+      setMemoryPending(items.filter((m) => m.estado === "pendiente").length);
+    } catch {
+      setMemoryPending(0); // memoria no disponible
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMemoryCount();
+    const t = setInterval(() => void refreshMemoryCount(), 15000);
+    return () => clearInterval(t);
+  }, [refreshMemoryCount]);
   const bottom = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
 
   const refreshThreads = useCallback(() => {
-    fetchThreads().then(setThreads).catch(() => undefined);
-    fetchApprovals().then(setApprovals).catch(() => undefined);
+    fetchThreads()
+      .then(setThreads)
+      .catch(() => undefined);
+    fetchApprovals()
+      .then(setApprovals)
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
     fetchStatus()
       .then(setStatus)
-      .catch((e: Error) => setLoadError(`No se pudo conectar con el backend (${e.message}).`));
+      .catch((e: Error) =>
+        setLoadError(`No se pudo conectar con el backend (${e.message}).`),
+      );
     refreshThreads();
   }, [refreshThreads]);
 
@@ -63,18 +88,26 @@ export default function App() {
   const openThread = async (id: string) => {
     if (busy) return;
     const t = await fetchThread(id);
+    setShowMemory(false);
     setThreadId(id);
     const restored = fromStored(t.messages);
     if (t.pending_approval) {
       const last = restored[restored.length - 1];
       if (last?.role === "assistant") last.approval = t.pending_approval;
-      else restored.push({ role: "assistant", text: "", tools: [], approval: t.pending_approval });
+      else
+        restored.push({
+          role: "assistant",
+          text: "",
+          tools: [],
+          approval: t.pending_approval,
+        });
     }
     setTurns(restored);
   };
 
   const newThread = () => {
     if (busy) return;
+    setShowMemory(false);
     setThreadId(null);
     setTurns([]);
   };
@@ -144,7 +177,9 @@ export default function App() {
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
     abort.current = new AbortController();
-    await run(() => streamChat(message, threadId, applyEvent, abort.current?.signal));
+    await run(() =>
+      streamChat(message, threadId, applyEvent, abort.current?.signal),
+    );
   };
 
   const decide = async (decisions: Decision[], summary: string) => {
@@ -152,7 +187,9 @@ export default function App() {
     // La tarjeta queda resuelta y la continuación del asistente va en un turno nuevo.
     setTurns((prev) => [
       ...prev.map((t) =>
-        t.role === "assistant" && t.approval && !t.resolved ? { ...t, resolved: summary } : t,
+        t.role === "assistant" && t.approval && !t.resolved
+          ? { ...t, resolved: summary }
+          : t,
       ),
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
@@ -165,18 +202,34 @@ export default function App() {
     <div className="layout">
       <aside className="sidebar">
         <div className="brand">{status?.assistant ?? "Asistente"}</div>
-        <button className="new" onClick={newThread} disabled={busy}>
-          + Nueva conversación
+        <button className="nav-item" onClick={newThread} disabled={busy}>
+          <Icon d={ICONS.plus} />
+          Nueva conversación
+        </button>
+        <button
+          className={showMemory ? "nav-item active" : "nav-item"}
+          onClick={() => setShowMemory((v) => !v)}
+        >
+          <Icon d={ICONS.memory} />
+          Memoria
+          {memoryPending > 0 && (
+            <span className="badge">{memoryPending} por aprobar</span>
+          )}
         </button>
         {approvals.length > 0 && (
           <button
-            className="pending-count"
+            className="nav-item warn"
             onClick={() => openThread(approvals[0].thread_id)}
             title={approvals.map((a) => a.title).join("\n")}
           >
-            {approvals.length} {approvals.length === 1 ? "aprobación pendiente" : "aprobaciones pendientes"}
+            <Icon d={ICONS.alert} />
+            {approvals.length}{" "}
+            {approvals.length === 1
+              ? "aprobación pendiente"
+              : "aprobaciones pendientes"}
           </button>
         )}
+        <div className="section-label">Recientes</div>
         <nav className="threads">
           {threads.map((t) => (
             <button
@@ -192,73 +245,122 @@ export default function App() {
         <StatusPanel status={status} error={loadError} />
       </aside>
 
-      <main className="chat">
-        <div className="messages">
-          {turns.length === 0 && (
-            <div className="empty">
-              <p>¿En qué te ayudo?</p>
-              <p className="hint">Ejemplo: “¿Cómo va el proyecto X?”</p>
+      {showMemory ? (
+        <main className="chat">
+          <div className="topbar">
+            <span className="title">Memoria</span>
+          </div>
+          <div className="memory">
+            <div className="column">
+              <MemoryPanel onChange={refreshMemoryCount} />
             </div>
-          )}
-          {turns.map((t, i) =>
-            t.role === "user" ? (
-              <div key={i} className="msg user">
-                {t.text}
-              </div>
-            ) : (
-              <div key={i} className="msg assistant">
-                {t.tools.length > 0 && <ToolTraceView tools={t.tools} />}
-                {t.text ? (
-                  <Markdown remarkPlugins={[remarkGfm]}>{t.text}</Markdown>
+          </div>
+        </main>
+      ) : (
+        <main className="chat">
+          <div className="topbar">
+            <span className="title">
+              {threads.find((t) => t.id === threadId)?.title ??
+                "Nueva conversación"}
+            </span>
+          </div>
+          <div className="messages">
+            <div className="column">
+              {turns.length === 0 && (
+                <div className="empty">
+                  <h1>
+                    {status?.user
+                      ? `Hola ${status.user}, ¿En qué te ayudo?`
+                      : "¿En qué te ayudo?"}
+                  </h1>
+                </div>
+              )}
+              {turns.map((t, i) =>
+                t.role === "user" ? (
+                  <div key={i} className="msg user">
+                    {t.text}
+                  </div>
                 ) : (
-                  t.pending && <span className="thinking">Consultando…</span>
-                )}
-                {t.approval && (
-                  <ApprovalCard
-                    approval={t.approval}
-                    resolved={t.resolved}
-                    disabled={busy}
-                    onDecide={decide}
-                  />
-                )}
-                {t.error && <div className="error">{t.error}</div>}
-              </div>
-            ),
-          )}
-          <div ref={bottom} />
-        </div>
+                  <div key={i} className="msg assistant">
+                    {t.tools.length > 0 && <ToolTraceView tools={t.tools} />}
+                    {t.text ? (
+                      <Markdown remarkPlugins={[remarkGfm]}>{t.text}</Markdown>
+                    ) : (
+                      t.pending && (
+                        <span className="thinking">Consultando…</span>
+                      )
+                    )}
+                    {t.approval && (
+                      <ApprovalCard
+                        approval={t.approval}
+                        resolved={t.resolved}
+                        disabled={busy}
+                        onDecide={decide}
+                      />
+                    )}
+                    {t.error && <div className="error">{t.error}</div>}
+                    {t.text && !t.pending && <MessageActions text={t.text} />}
+                  </div>
+                ),
+              )}
+              <div ref={bottom} />
+            </div>
+          </div>
 
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            placeholder="Escribe tu pregunta (Enter para enviar, Shift+Enter para nueva línea)"
-            rows={2}
-            disabled={busy}
-          />
-          {busy ? (
-            <button type="button" onClick={stop}>
-              Detener
-            </button>
-          ) : (
-            <button type="submit" disabled={!input.trim()}>
-              Enviar
-            </button>
-          )}
-        </form>
-      </main>
+          <div className="composer-wrap">
+            <div className="column">
+              <form
+                className="composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send();
+                }}
+              >
+                <textarea
+                  value={input}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    e.target.style.height = "auto";
+                    e.target.style.height = `${e.target.scrollHeight}px`;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void send();
+                    }
+                  }}
+                  placeholder="Escribe tu pregunta"
+                  rows={1}
+                  disabled={busy}
+                />
+                {busy ? (
+                  <button
+                    type="button"
+                    className="send stop"
+                    onClick={stop}
+                    title="Detener"
+                  >
+                    <Icon d={ICONS.stop} />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="send"
+                    disabled={!input.trim()}
+                    title="Enviar (Enter)"
+                  >
+                    <Icon d={ICONS.send} />
+                  </button>
+                )}
+              </form>
+              <div className="disclaimer">
+                El asistente puede equivocarse: verifica en la fuente lo
+                importante. Shift+Enter para nueva línea.
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
     </div>
   );
 }
@@ -267,17 +369,24 @@ function ToolTraceView({ tools }: { tools: ToolTrace[] }) {
   return (
     <details className="trace">
       <summary>
-        Fuentes consultadas: {tools.length} {tools.length === 1 ? "herramienta" : "herramientas"}
+        Fuentes consultadas: {tools.length}{" "}
+        {tools.length === 1 ? "herramienta" : "herramientas"}
       </summary>
       <ul>
         {tools.map((t) => (
           <li key={t.id}>
-            <span className={!t.done ? "dot run" : t.ok === false ? "dot bad" : "dot ok"} />
+            <span
+              className={
+                !t.done ? "dot run" : t.ok === false ? "dot bad" : "dot ok"
+              }
+            />
             <code>
               {t.connector ? `${t.connector} · ` : ""}
               {t.name}
             </code>
-            {t.done && t.chars !== undefined && <span className="muted"> {t.chars} caracteres</span>}
+            {t.done && t.chars !== undefined && (
+              <span className="muted"> {t.chars} caracteres</span>
+            )}
             {t.args && Object.keys(t.args).length > 0 && (
               <pre>{JSON.stringify(t.args, null, 2)}</pre>
             )}
@@ -288,36 +397,75 @@ function ToolTraceView({ tools }: { tools: ToolTrace[] }) {
   );
 }
 
-function StatusPanel({ status, error }: { status: Status | null; error: string | null }) {
+function StatusPanel({
+  status,
+  error,
+}: {
+  status: Status | null;
+  error: string | null;
+}) {
   if (error) return <div className="status error">{error}</div>;
   if (!status) return <div className="status muted">Cargando estado…</div>;
+  const bad =
+    status.connectors.some((c) => c.state === "error") ||
+    (status.privacy?.enabled &&
+      status.privacy.detector !== "spacy" &&
+      (!status.privacy.ok || status.privacy.degraded)) ||
+    (status.storage && !status.storage.memory?.ok);
   return (
-    <div className="status">
-      <div className="status-title">Estado</div>
-      <div className="row">
-        <span className="dot ok" />
-        Modelo: {status.model.name}
+    <details className="status">
+      <summary>
+        <span className={bad ? "dot warn" : "dot ok"} />
+        {bad ? "Estado: revisar" : "Todo conectado"}
+        <span className="muted"> · {status.model.name}</span>
+        <span className="chev">
+          <Icon d={ICONS.chevron} />
+        </span>
+      </summary>
+      <div className="status-rows">
+        <div className="row">
+          <span className="dot ok" />
+          Modelo: {status.model.name}
+        </div>
+        {status.privacy && <PrivacyRow p={status.privacy} />}
+        {status.storage && (
+          <div className="row" title={status.storage.memory?.detail}>
+            <span
+              className={status.storage.memory?.ok ? "dot ok" : "dot bad"}
+            />
+            Memoria
+            <span className="muted">
+              {" "}
+              —{" "}
+              {status.storage.database === "postgres"
+                ? "Postgres + pgvector"
+                : "SQLite"}
+              {status.storage.memory?.ok
+                ? ", embeddings locales"
+                : ", sin embeddings"}
+            </span>
+          </div>
+        )}
+        {status.connectors.map((c) => (
+          <div key={c.name} className="row" title={c.detail}>
+            <span
+              className={
+                c.state === "ok"
+                  ? "dot ok"
+                  : c.state === "error"
+                    ? "dot bad"
+                    : "dot off"
+              }
+            />
+            {c.name}
+            <span className="muted">
+              {" "}
+              — {c.state === "disabled" ? "pendiente" : c.detail}
+            </span>
+          </div>
+        ))}
       </div>
-      {status.privacy && <PrivacyRow p={status.privacy} />}
-      {status.storage && (
-        <div className="row" title={status.storage.memory?.detail}>
-          <span className={status.storage.memory?.ok ? "dot ok" : "dot bad"} />
-          Memoria
-          <span className="muted">
-            {" "}
-            — {status.storage.database === "postgres" ? "Postgres + pgvector" : "SQLite"}
-            {status.storage.memory?.ok ? ", embeddings locales" : ", sin embeddings"}
-          </span>
-        </div>
-      )}
-      {status.connectors.map((c) => (
-        <div key={c.name} className="row" title={c.detail}>
-          <span className={c.state === "ok" ? "dot ok" : c.state === "error" ? "dot bad" : "dot off"} />
-          {c.name}
-          <span className="muted"> — {c.state === "disabled" ? "pendiente" : c.detail}</span>
-        </div>
-      ))}
-    </div>
+    </details>
   );
 }
 
@@ -399,7 +547,11 @@ function ApprovalCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() =>
-    JSON.stringify(approval.actions.map((a) => a.args), null, 2),
+    JSON.stringify(
+      approval.actions.map((a) => a.args),
+      null,
+      2,
+    ),
   );
   const [comment, setComment] = useState("");
   const [rejecting, setRejecting] = useState(false);
@@ -415,14 +567,19 @@ function ApprovalCard({
     );
   const reject = () =>
     onDecide(
-      approval.actions.map(() => ({ type: "reject", message: comment.trim() || undefined })),
+      approval.actions.map(() => ({
+        type: "reject",
+        message: comment.trim() || undefined,
+      })),
       `✗ Rechazado${comment.trim() ? `: ${comment.trim()}` : ""}`,
     );
   const saveEdit = () => {
     try {
       const parsed = JSON.parse(draft) as Record<string, unknown>[];
       if (!Array.isArray(parsed) || parsed.length !== approval.actions.length)
-        throw new Error(`Se esperaba una lista con ${approval.actions.length} elemento(s).`);
+        throw new Error(
+          `Se esperaba una lista con ${approval.actions.length} elemento(s).`,
+        );
       setParseError(null);
       onDecide(
         parsed.map((args) => ({ type: "edit", args })),
@@ -436,7 +593,9 @@ function ApprovalCard({
   return (
     <div
       className={
-        approval.actions.some((a) => DESTRUCTIVE.has(a.name)) ? "approval destructive" : "approval"
+        approval.actions.some((a) => DESTRUCTIVE.has(a.name))
+          ? "approval destructive"
+          : "approval"
       }
     >
       <div className="approval-title">Requiere tu aprobación</div>
@@ -465,13 +624,24 @@ function ApprovalCard({
       <div className="approval-buttons">
         {!editing && !rejecting && (
           <>
-            <button className="ok" onClick={approve} disabled={disabled || blocked}>
+            <button
+              className="ok"
+              onClick={approve}
+              disabled={disabled || blocked}
+            >
               Aprobar
             </button>
-            <button onClick={() => setEditing(true)} disabled={disabled || blocked}>
+            <button
+              onClick={() => setEditing(true)}
+              disabled={disabled || blocked}
+            >
               Editar
             </button>
-            <button className="bad" onClick={() => setRejecting(true)} disabled={disabled}>
+            <button
+              className="bad"
+              onClick={() => setRejecting(true)}
+              disabled={disabled}
+            >
               Rechazar
             </button>
           </>
@@ -498,7 +668,10 @@ function ApprovalCard({
 }
 
 function ActionPreview({ action }: { action: ApprovalAction }) {
-  const { columnValues, body, content, ...rest } = action.args as Record<string, unknown>;
+  const { columnValues, body, content, ...rest } = action.args as Record<
+    string,
+    unknown
+  >;
   let columns: Record<string, unknown> | null = null;
   if (typeof columnValues === "string") {
     try {
@@ -519,7 +692,9 @@ function ActionPreview({ action }: { action: ApprovalAction }) {
         </code>
       </div>
       {action.blocked_reason && (
-        <div className="error">No se puede aprobar: {action.blocked_reason}</div>
+        <div className="error">
+          No se puede aprobar: {action.blocked_reason}
+        </div>
       )}
       {(action.warnings ?? []).map((w, i) => (
         <div key={i} className="warning">
@@ -531,11 +706,18 @@ function ActionPreview({ action }: { action: ApprovalAction }) {
           <Field key={k} name={k} value={v} />
         ))}
         {columns &&
-          Object.entries(columns).map(([k, v]) => <Field key={k} name={`columna ${k}`} value={v} />)}
+          Object.entries(columns).map(([k, v]) => (
+            <Field key={k} name={`columna ${k}`} value={v} />
+          ))}
         {typeof body === "string" && (
-          <Field name={action.name.startsWith("mail_") ? "cuerpo" : "comentario"} value={body} />
+          <Field
+            name={action.name.startsWith("mail_") ? "cuerpo" : "comentario"}
+            value={body}
+          />
         )}
-        {typeof content === "string" && <Field name="contenido" value={content} />}
+        {typeof content === "string" && (
+          <Field name="contenido" value={content} />
+        )}
       </dl>
     </div>
   );
@@ -547,5 +729,45 @@ function Field({ name, value }: { name: string; value: unknown }) {
       <dt>{name}</dt>
       <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
     </>
+  );
+}
+
+const ICONS = {
+  plus: "M12 5v14M5 12h14",
+  memory:
+    "M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10.3a3 3 0 0 0 1 4.9A3 3 0 0 0 9 19a3 3 0 0 0 3-1.5V5.5A3 3 0 0 0 9 4zM15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 2.8 3 3 0 0 1-1 4.9A3 3 0 0 1 15 19a3 3 0 0 1-3-1.5",
+  alert:
+    "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+  send: "M12 19V5M5 12l7-7 7 7",
+  stop: "M6 6h12v12H6z",
+  chevron: "M6 15l6-6 6 6",
+  copy: "M9 9h10v10H9zM5 15V5h10",
+  check: "M5 12l5 5L20 7",
+};
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function MessageActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="msg-actions">
+      <button
+        title={copied ? "Copiado" : "Copiar"}
+        onClick={() => {
+          void navigator.clipboard.writeText(text).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+      >
+        <Icon d={copied ? ICONS.check : ICONS.copy} />
+      </button>
+    </div>
   );
 }

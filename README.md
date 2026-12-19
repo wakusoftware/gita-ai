@@ -112,6 +112,12 @@ En el contenedor, las conversaciones, la auditoría y la memoria viven en **Post
 
 Los **embeddings son locales**: Qwen3-Embedding-0.6B en un segundo llama-server (`127.0.0.1:8792`), que `asistente up` arranca junto con Qwen. `uv run asistente qwen status` prueba los dos.
 
+**Memoria del usuario:**
+- Al final de cada turno, el asistente propone recuerdos: preferencias, personas, decisiones.
+- Lo tuyo se guarda solo. Lo que menciona a terceros o sale de correos y tareas espera tu aprobación.
+- Todo se ve, se corrige y se borra en el panel **Memoria** de la barra lateral.
+- "Recuerda que…" guarda algo explícitamente; "olvida…" lo borra (con aprobación).
+
 **Documentos estratégicos:** pon planes, proyectos y otros documentos (pdf, docx, xlsx, md, txt) en `data/conocimiento/`. Esa carpeta no va a git y se indexa para la búsqueda semántica (H4c).
 
 ## Carbonio y VPN

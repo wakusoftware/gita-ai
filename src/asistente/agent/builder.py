@@ -115,6 +115,7 @@ def build_agent(
     approval_tools: list[str] | None = None,
     tool_middleware: list[AgentMiddleware] | None = None,
     privacy: PrivacyEngine | None = None,
+    memory_middleware: AgentMiddleware | None = None,
 ):
     @dynamic_prompt
     def system_prompt(request: ModelRequest) -> str:
@@ -125,6 +126,9 @@ def build_agent(
         # Usos internos del modelo rápido (resúmenes, tope de resultados) también seudonimizados.
         fast_model = private_model(fast_model, privacy)
     middleware: list[AgentMiddleware] = [system_prompt]
+    if memory_middleware is not None:
+        # Antes de la privacidad: los recuerdos inyectados también salen seudonimizados.
+        middleware.append(memory_middleware)
     if privacy is not None and privacy.enabled:
         # Después del prompt dinámico: también el prompt de sistema sale seudonimizado (11.2).
         middleware.append(PseudonymizationMiddleware(privacy))

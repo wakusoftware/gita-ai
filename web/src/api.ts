@@ -37,6 +37,7 @@ export type PrivacyStatus = {
 
 export type Status = {
   assistant: string;
+  user?: string | null;
   privacy?: PrivacyStatus;
   storage?: { database: string; memory: { ok: boolean; detail: string } | null };
   model: { provider: string; name: string };
@@ -157,3 +158,43 @@ function parseBlock(block: string): ChatEvent | null {
   if (!event) return null;
   return { event, data: data.length ? JSON.parse(data.join("\n")) : {} } as ChatEvent;
 }
+
+// --- memoria (7.6) -------------------------------------------------------------------
+
+export type Memory = {
+  id: string;
+  texto: string;
+  tipo: string;
+  estado: "activa" | "pendiente";
+  fuente: string;
+  hilo: string | null;
+  creado: string;
+  actualizado: string;
+  motivo: string | null;
+};
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) {
+    let detail = `${r.status} ${r.statusText}`;
+    try {
+      detail = ((await r.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+      /* sin cuerpo JSON */
+    }
+    throw new Error(detail);
+  }
+  return r.json() as Promise<T>;
+}
+
+export const fetchMemories = () => get<Memory[]>("/api/memories");
+export const editMemory = (id: string, texto: string) =>
+  send<Memory>("PATCH", `/api/memories/${encodeURIComponent(id)}`, { texto });
+export const approveMemory = (id: string) =>
+  send<Memory>("POST", `/api/memories/${encodeURIComponent(id)}/approve`);
+export const deleteMemory = (id: string) =>
+  send<{ ok: boolean }>("DELETE", `/api/memories/${encodeURIComponent(id)}`);
