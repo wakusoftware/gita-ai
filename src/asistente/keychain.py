@@ -20,9 +20,10 @@ SECRET_VARS = (
     "CARBONIO_PASSWORD",
     "GOOGLE_TOKEN_KEY",
     "PRIVACY_LLM_API_KEY",
+    "POSTGRES_PASSWORD",
 )
 # Claves que genera el propio asistente (no vienen de ningún proveedor).
-GENERATED = ("GOOGLE_TOKEN_KEY", "PRIVACY_LLM_API_KEY")
+GENERATED = ("GOOGLE_TOKEN_KEY", "PRIVACY_LLM_API_KEY", "POSTGRES_PASSWORD")
 
 
 def _new_value(var: str) -> str:

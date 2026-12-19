@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-import aiosqlite
+from asistente.db import Database
 
 TITLE_MAX = 80
 
@@ -17,8 +17,8 @@ class Thread:
 
 
 class ThreadStore:
-    def __init__(self, conn: aiosqlite.Connection):
-        self._db = conn
+    def __init__(self, db: Database):
+        self._db = db
 
     async def setup(self) -> None:
         await self._db.execute(
@@ -26,7 +26,6 @@ class ThreadStore:
             " id TEXT PRIMARY KEY, title TEXT NOT NULL,"
             " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
         )
-        await self._db.commit()
 
     async def touch(self, thread_id: str, first_message: str) -> None:
         now = datetime.now(UTC).isoformat()
@@ -36,16 +35,14 @@ class ThreadStore:
             " ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at",
             (thread_id, title, now, now),
         )
-        await self._db.commit()
 
     async def list(self, limit: int = 100) -> list[Thread]:
-        cur = await self._db.execute(
+        rows = await self._db.fetchall(
             "SELECT id, title, created_at, updated_at FROM threads"
             " ORDER BY updated_at DESC LIMIT ?",
             (limit,),
         )
-        return [Thread(*row) for row in await cur.fetchall()]
+        return [Thread(*row) for row in rows]
 
     async def exists(self, thread_id: str) -> bool:
-        cur = await self._db.execute("SELECT 1 FROM threads WHERE id = ?", (thread_id,))
-        return await cur.fetchone() is not None
+        return bool(await self._db.fetchall("SELECT 1 FROM threads WHERE id = ?", (thread_id,)))

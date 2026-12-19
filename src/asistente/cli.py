@@ -145,6 +145,30 @@ def _check_qwen(settings: Settings) -> list[Check]:
     return asyncio.run(probe())
 
 
+def _check_embeddings(settings: Settings) -> list[Check]:
+    import asyncio
+
+    from asistente.memory.embeddings import LocalEmbeddings
+
+    key = settings.privacy_llm_api_key
+    emb = LocalEmbeddings(
+        settings.embeddings_base_url,
+        key.get_secret_value() if key else None,
+        settings.embeddings_model,
+        settings.embeddings_dims,
+        timeout_s=10,
+    )
+
+    async def probe() -> list[Check]:
+        try:
+            ok, detail = await emb.health()
+            return [Check("Embeddings locales", ok, detail)]
+        finally:
+            await emb.aclose()
+
+    return asyncio.run(probe())
+
+
 def _ping_models(settings: Settings) -> list[Check]:
     from asistente.llm.factory import ModelConfigError, build_chat_model
 
@@ -191,6 +215,7 @@ def doctor(
     checks.append(_check_data_dir(settings))
     checks += _check_carbonio(settings)
     checks += _check_qwen(settings)
+    checks += _check_embeddings(settings)
     if llm:
         checks += _ping_models(settings)
 
@@ -415,69 +440,90 @@ def _qwen_needed(settings: Settings) -> bool:
     return settings.privacy_enabled and config.enabled and config.detector == "qwen"
 
 
-def _qwen_start(settings: Settings) -> None:
+def _local_servers(settings: Settings, only: str | None = None) -> list:
+    """Servidores llama.cpp locales que corresponde levantar: detector y embeddings."""
+    from asistente.privacy import qwen_server
+
+    servers = []
+    if _qwen_needed(settings):
+        servers.append(qwen_server.ServerConfig.load(settings.config_dir))
+    emb = qwen_server.ServerConfig.load_embeddings(settings.config_dir)
+    if emb:
+        servers.append(emb)
+    return [s for s in servers if only in (None, s.name)]
+
+
+def _qwen_start(settings: Settings, only: str | None = None) -> None:
     from asistente import keychain
     from asistente.privacy import qwen_server
 
     keychain.ensure_generated()
-    cfg = qwen_server.ServerConfig.load(settings.config_dir)
-    try:
-        msg = qwen_server.start(cfg, keychain.get("PRIVACY_LLM_API_KEY"), settings.data_dir)
-        typer.echo(f" ✓ {msg}")
-    except qwen_server.QwenServerError as exc:
-        typer.echo(f" ✗ Qwen: {exc}")
-        typer.echo("   El asistente arranca igual con spaCy como respaldo (privacidad degradada).")
+    for cfg in _local_servers(settings, only):
+        try:
+            msg = qwen_server.start(cfg, keychain.get("PRIVACY_LLM_API_KEY"), settings.data_dir)
+            typer.echo(f" ✓ {msg}")
+        except qwen_server.QwenServerError as exc:
+            typer.echo(f" ✗ {cfg.alias}: {exc}")
+            if cfg.name == "qwen":
+                typer.echo("   El asistente arranca con spaCy de respaldo (privacidad degradada).")
+            else:
+                typer.echo("   El asistente arranca sin memoria ni búsqueda semántica.")
+
+
+def _qwen_stop(settings: Settings, only: str | None = None) -> None:
+    from asistente.privacy import qwen_server
+
+    for name in ("qwen", "embeddings"):
+        if only in (None, name) and qwen_server.stop(settings.data_dir, name):
+            typer.echo(f" ✓ {name} detenido")
 
 
 @app.command()
 def up() -> None:
-    """Arranca Qwen local (privacidad) y el contenedor con los secretos del Llavero."""
+    """Arranca los modelos locales (privacidad, embeddings) y el contenedor."""
     from asistente import keychain
 
     _require_keychain()
     settings = Settings()
     keychain.ensure_generated()
-    if _qwen_needed(settings):
-        _qwen_start(settings)
+    _qwen_start(settings)
     raise typer.Exit(keychain.compose(["up", "-d", "--build"]))
 
 
 @app.command()
 def down() -> None:
-    """Detiene el contenedor y Qwen local (los secretos dejan de existir fuera del Llavero)."""
+    """Detiene el contenedor y los modelos locales."""
     from asistente import keychain
-    from asistente.privacy import qwen_server
 
     code = keychain.compose(["down"])
-    if qwen_server.stop(Settings().data_dir):
-        typer.echo(" ✓ Qwen detenido")
+    _qwen_stop(Settings())
     raise typer.Exit(code)
 
 
-qwen_app = typer.Typer(help="Qwen local que detecta los datos a ocultar (11.2).")
+qwen_app = typer.Typer(help="Modelos locales en llama.cpp: detector Qwen y embeddings.")
 app.add_typer(qwen_app, name="qwen", no_args_is_help=True)
+
+ONLY = typer.Option(None, "--solo", help="qwen | embeddings (por defecto, ambos)")
 
 
 @qwen_app.command("start")
-def qwen_start() -> None:
-    """Arranca llama-server con Qwen (descarga el modelo la primera vez)."""
+def qwen_start(only: str | None = ONLY) -> None:
+    """Arranca los servidores locales (descarga los modelos la primera vez)."""
     _require_keychain()
-    _qwen_start(Settings())
+    _qwen_start(Settings(), only)
 
 
 @qwen_app.command("stop")
-def qwen_stop() -> None:
-    """Detiene llama-server."""
-    from asistente.privacy import qwen_server
-
-    stopped = qwen_server.stop(Settings().data_dir)
-    typer.echo(" ✓ Qwen detenido" if stopped else " · Qwen no estaba corriendo (lanzado por mí)")
+def qwen_stop(only: str | None = ONLY) -> None:
+    """Detiene los servidores locales lanzados por el asistente."""
+    _qwen_stop(Settings(), only)
 
 
 @qwen_app.command("status")
 def qwen_status() -> None:
-    """Indica si Qwen responde y prueba una detección."""
-    raise typer.Exit(0 if _print(_check_qwen(Settings())) else 1)
+    """Indica si Qwen y los embeddings responden, con una prueba de cada uno."""
+    settings = Settings()
+    raise typer.Exit(0 if _print(_check_qwen(settings) + _check_embeddings(settings)) else 1)
 
 
 @app.command()

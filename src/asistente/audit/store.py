@@ -10,12 +10,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import aiosqlite
 from langchain.agents.middleware import AgentMiddleware, ToolCallRequest
 from langchain_core.messages import ToolMessage
 from langgraph.config import get_config
 
 from asistente.connectors.write_guard import WriteGuard
+from asistente.db import Database
 
 ARGS_MAX = 1_000
 
@@ -35,17 +35,21 @@ class AuditRow:
 
 
 class AuditStore:
-    def __init__(self, conn: aiosqlite.Connection):
-        self._db = conn
+    def __init__(self, db: Database):
+        self._db = db
 
     async def setup(self) -> None:
+        pk = (
+            "id BIGSERIAL PRIMARY KEY"
+            if self._db.dialect == "postgres"
+            else "id INTEGER PRIMARY KEY AUTOINCREMENT"
+        )
         await self._db.execute(
             "CREATE TABLE IF NOT EXISTS audit ("
-            " id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, thread_id TEXT,"
+            f" {pk}, ts TEXT NOT NULL, thread_id TEXT,"
             " connector TEXT, tool TEXT NOT NULL, args TEXT NOT NULL, kind TEXT NOT NULL,"
             " status TEXT NOT NULL, result_chars INTEGER, duration_ms INTEGER, note TEXT)"
         )
-        await self._db.commit()
 
     async def add(self, row: AuditRow) -> None:
         await self._db.execute(
@@ -64,7 +68,6 @@ class AuditStore:
                 row.note,
             ),
         )
-        await self._db.commit()
 
     async def list(self, limit: int = 200, thread_id: str | None = None) -> list[dict]:
         sql = "SELECT * FROM audit"
@@ -72,9 +75,7 @@ class AuditStore:
         if thread_id:
             sql += " WHERE thread_id = ?"
             params = (thread_id,)
-        cur = await self._db.execute(sql + " ORDER BY id DESC LIMIT ?", (*params, limit))
-        cols = [c[0] for c in cur.description]
-        return [dict(zip(cols, r, strict=True)) for r in await cur.fetchall()]
+        return await self._db.fetchdicts(sql + " ORDER BY id DESC LIMIT ?", (*params, limit))
 
 
 def now() -> str:

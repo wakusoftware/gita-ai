@@ -3,9 +3,6 @@
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
-import aiosqlite
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
 from asistente.agent.builder import build_agent
 from asistente.api.threads import ThreadStore
 from asistente.audit.store import AuditStore, GuardAndAudit
@@ -15,7 +12,10 @@ from asistente.connectors.monday_boards import load_boards, writable_board_ids
 from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
+from asistente.db import open_database
 from asistente.llm.factory import ModelProfile, build_chat_model
+from asistente.memory.embeddings import open_embeddings
+from asistente.memory.migrate import migrate_from_sqlite_once
 from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.settings import Settings
@@ -35,6 +35,9 @@ class Runtime:
     privacy: PrivacyEngine
     agent: object
     _stack: AsyncExitStack
+    store: object | None = None  # memoria con búsqueda semántica (H4b)
+    memory_status: dict | None = None
+    database: str = "sqlite"
 
     async def aclose(self) -> None:
         await self._stack.aclose()
@@ -46,21 +49,23 @@ async def start_runtime(
     fast: ModelProfile | None = None,
     native_factories: dict | None = None,
     privacy_transport=None,
+    embeddings_transport=None,
 ) -> Runtime:
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
 
     stack = AsyncExitStack()
     try:
-        db_path = settings.sqlite_path
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = await stack.enter_async_context(aiosqlite.connect(db_path))
-        checkpointer = AsyncSqliteSaver(conn)
-        await checkpointer.setup()
-        threads = ThreadStore(conn)
+        embeddings, memory_status = await open_embeddings(settings, embeddings_transport)
+        if embeddings is not None:
+            stack.push_async_callback(embeddings.aclose)
+        storage = await open_database(settings, stack, embeddings)
+        checkpointer = storage.checkpointer
+        threads = ThreadStore(storage.db)
         await threads.setup()
-        audit = AuditStore(conn)
+        audit = AuditStore(storage.db)
         await audit.setup()
+        await migrate_from_sqlite_once(settings, storage)
 
         connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS, native_factories)
         stack.push_async_callback(connectors.aclose)
@@ -91,7 +96,20 @@ async def start_runtime(
     except BaseException:
         await stack.aclose()
         raise
-    return Runtime(settings, main, connectors, threads, audit, guard, privacy, agent, stack)
+    return Runtime(
+        settings,
+        main,
+        connectors,
+        threads,
+        audit,
+        guard,
+        privacy,
+        agent,
+        stack,
+        store=storage.store,
+        memory_status=memory_status,
+        database=storage.db.dialect,
+    )
 
 
 def build_guard(settings: Settings, connectors: ConnectorManager) -> CompositeGuard:

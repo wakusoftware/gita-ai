@@ -38,6 +38,7 @@ export type PrivacyStatus = {
 export type Status = {
   assistant: string;
   privacy?: PrivacyStatus;
+  storage?: { database: string; memory: { ok: boolean; detail: string } | null };
   model: { provider: string; name: string };
   connectors: ConnectorStatus[];
 };

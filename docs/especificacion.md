@@ -75,7 +75,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | D10 | Nombre y tono del asistente | Configurable; tono sobrio, breve y proactivo | `ASSISTANT_NAME` y prompt de sistema |
 | D11 | Carbonio (correo, chat, archivos) | **Decidido el 2026-12-19:** entra a la Fase 1. Es accesible desde internet (`webmail.bcv.org.ve`). El dueño **autoriza que su contenido se envíe a OpenAI**: el conector se declara `zone: external`. Lectura y envío de correo y chat, siempre con aprobación | Sección 6.6 |
 | D13 | Persistencia | **Decidido (0.6):** Postgres 17 + pgvector como servicio del `docker compose`, para conversaciones, auditoría, memoria y vectores. SQLite queda solo para pruebas | `DATABASE_URL` |
-| D14 | Memoria de largo plazo | **Decidido (0.6):** Mem0 OSS sobre pgvector, con revisión de lo que se guarda (7.6). `data/perfil.md` se mantiene como memoria editable a mano | Sección 7.6 |
+| D14 | Memoria de largo plazo | **Decidido (0.6), revisado el 2026-12-19:** *store* de LangGraph sobre Postgres + pgvector, en lugar de Mem0, porque Mem0 llama a OpenAI por fuera de la capa de privacidad. La extracción de recuerdos usa el modelo rápido a través de la seudonimización; lo de terceros requiere aprobación (7.6). Embeddings **locales** (Qwen3-Embedding en llama.cpp). `data/perfil.md` se mantiene como memoria editable a mano | Sección 7.6 |
 | D15 | Orquestación | **Decidido (0.6):** multi-agente propio con LangGraph (supervisor + subagentes por dominio), no la orquestación multi-agente de OpenAI, para no atar el razonamiento a un proveedor (Fase 2 usa modelo local) | Sección 7.5 |
 | D17 | Secretos | **Decidido (0.6):** ningún secreto en texto plano en disco. Se guardan en el **Llavero de macOS** (decidido el 2026-12-19) y se entregan al contenedor como *Docker secrets* en memoria, nunca como variables de entorno. En la Fase 2, el gestor de secretos del banco | Sección 11.1 |
 | D18 | Privacidad frente al modelo | **Decidido el 2026-12-19:** se sigue usando OpenAI, con (A) proyecto con *Zero Data Retention* (a gestionar por el dueño), (B) minimización en herramientas y (C) **seudonimización reversible local** de todo lo que sale hacia el modelo, con Qwen3.5-4B local en llama.cpp (borrador 0.8B) como detector y spaCy de respaldo. Se ocultan personas (incluido el dueño), organizaciones e instituciones, nombres internos, correos, teléfonos, cédulas, RIF, cuentas y montos | Sección 11.2, `config/privacy.yaml`, `PRIVACY_ENABLED` |
@@ -131,7 +131,7 @@ flowchart TB
   REG --> PL[Plaud]
   REG --> CB[Carbonio: correo, chat, archivos]
   SA4 --> SBX[Sandbox de código sin red]
-  API --> MEM[Memoria: Mem0 + pgvector]
+  API --> MEM[Memoria: store de LangGraph + pgvector]
   API --> DB[(Postgres + pgvector)]
   API --> JOB[Tareas en segundo plano hasta 24 h]
   API --> SCH[Programador: briefing diario]
@@ -157,7 +157,7 @@ flowchart TB
 | Herramientas | MCP mediante `langchain-mcp-adapters` (`MultiServerMCPClient`) | Convierte herramientas MCP en herramientas del agente; soporta transporte local (stdio) y HTTP |
 | Backend | FastAPI + Uvicorn | API, streaming por SSE |
 | Persistencia | Postgres 17 + pgvector (servicio de `docker compose`); SQLite solo en pruebas | Una sola base para estado, auditoría, memoria y vectores; la misma de la Fase 2 |
-| Memoria | Mem0 OSS (vectores en pgvector, embeddings de OpenAI) | Memoria de largo plazo con extracción, actualización y búsqueda (7.6) |
+| Memoria | *Store* de LangGraph sobre pgvector, embeddings locales (Qwen3-Embedding en llama.cpp) | Memoria de largo plazo con extracción, actualización y búsqueda (7.6) |
 | Sandbox | OpenSandbox autoalojado, sin red (7.8) | Ejecutar código de análisis aislado del backend y de los secretos |
 | Voz | GPT-Live 1.2 por WebRTC con *client delegation* (8) | Voz natural full-duplex; el razonamiento sigue en el backend |
 | Interfaz | React + Vite + TypeScript | Web hoy, desplegable mañana |
@@ -485,15 +485,15 @@ Capas de memoria, de lo efímero a lo durable:
 | Capa | Qué guarda | Tecnología |
 |---|---|---|
 | Contexto de trabajo | El hilo actual | Checkpointer de LangGraph en Postgres; resumen al acercarse al límite (5.4) |
-| Memoria del usuario | Hechos, preferencias, decisiones y personas que conviene recordar entre conversaciones | Mem0 OSS con vectores en pgvector |
-| Conocimiento documental | Correos, documentos de Files y minutas de Plaud indexados por fragmentos | pgvector (búsqueda semántica + palabras clave), con enlace a la fuente |
+| Memoria del usuario | Hechos, preferencias, decisiones y personas que conviene recordar entre conversaciones | *Store* de LangGraph (`AsyncPostgresStore`) con índice pgvector |
+| Conocimiento documental | Correos (últimos 90 días), documentos de `tars`, elementos y actualizaciones de los tableros de Monday, **documentos estratégicos de `data/conocimiento/`** (planes, proyectos) y, desde H5, minutas de Plaud; indexados por fragmentos | pgvector (búsqueda semántica + palabras clave), con enlace a la fuente. Monday se indexa para encontrar, no para informar estado: el estado y las fechas se consultan en vivo |
 | Perfil editable | Lo que el usuario escribe a mano | `data/perfil.md` |
 
 Reglas:
 - **Qué se guarda:** al terminar un turno, el modelo rápido propone hechos que vale la pena recordar. Se guardan sin preguntar solo si son preferencias o datos del propio usuario; los que mencionan a terceros o vienen de contenido leído (correos, tareas, minutas) **requieren aprobación**, para evitar que un contenido malicioso contamine la memoria.
 - Cada recuerdo lleva fuente, fecha y conversación de origen. El usuario puede verlos, corregirlos y borrarlos desde la interfaz.
 - **La memoria es contexto, no autoridad:** nunca autoriza una acción ni reemplaza consultar la fuente en el turno (regla transversal de la sección 3).
-- Los embeddings se calculan con OpenAI (`text-embedding-3-large` o el vigente; verificar al construir). En la Fase 2, con un modelo local de embeddings.
+- Los embeddings se calculan **localmente**: Qwen3-Embedding-0.6B (Q8_0, 1024 dimensiones) en un `llama-server` nativo en la Mac (`127.0.0.1:8792`, misma clave que el detector), arrancado por `asistente up`. API compatible con OpenAI: cambiar a otro servidor es cambiar `EMBEDDINGS_BASE_URL`. Las consultas llevan la instrucción de recuperación de Qwen3-Embedding; los documentos no. Si el servidor no responde, el asistente funciona sin memoria ni búsqueda y el panel lo indica.
 - Se evaluará un grafo temporal (Graphiti) solo si aparece una necesidad real de relaciones y vigencias en el tiempo.
 
 ### 7.7 Tareas de larga duración, hasta 24 horas (D16)
@@ -819,7 +819,9 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H3 | **Carbonio** (6.6): correo en lectura y envío con aprobación; Files solo en la carpeta `tars` | Buscar y resumir correos; leer y modificar solo dentro de `tars`; un envío o modificación solo ocurre tras aprobar; inyección por correo probada |
 | H3b | **Secretos** (11.1): gestor con Touch ID, lanzador, Docker secrets, tokens de Google cifrados, procedimiento de revocación | `.env` sin secretos; `docker inspect` no muestra ninguno; detener el asistente no deja secretos en disco |
 | H3c | **Privacidad frente al modelo** (11.2): seudonimización reversible con Qwen local (llama.cpp) como detector y spaCy de respaldo, `calcular`, inspección y evaluaciones de detección y de fuga | Cero datos sembrados en las peticiones a OpenAI; respuestas con valores reales; sin pérdida de calidad apreciable en los casos de uso |
-| H4 | **Postgres + pgvector y memoria** (7.6): migración desde SQLite, Mem0, indexación de correos, documentos y minutas | Recuerda preferencias entre conversaciones; búsqueda semántica con enlace a la fuente; recuerdos visibles y borrables |
+| H4a | **Postgres + pgvector** (D13): servicio `db` en compose (sin puertos publicados, contraseña como Docker secret generada en el Llavero), migración única desde SQLite (hilos, auditoría, estado de LangGraph con aprobaciones pendientes), embeddings locales | Todo funciona igual sobre Postgres; conversaciones previas visibles; embeddings disponibles |
+| H4b | **Memoria del usuario** (7.6): extracción al final del turno, aprobación para lo de terceros, herramientas de recuerdo, vista para ver, corregir y borrar | Recuerda preferencias entre conversaciones; recuerdos visibles y borrables |
+| H4c | **Búsqueda semántica documental**: correo (90 días), `tars`, Monday y `data/conocimiento/`, indexación incremental | Respuestas con enlace a la fuente |
 | H5 | Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06; CU-01 combina todas las fuentes |
 | H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7) y **sandbox** (7.8) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; todo auditado |
 | H7 | **Voz con GPT-Live** (8.1) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; latencia medida |

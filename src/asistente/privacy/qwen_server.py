@@ -1,4 +1,6 @@
-"""Lanzador de Qwen local (llama-server nativo en la Mac, con Metal). Solo en el host.
+"""Lanzador de los modelos locales (llama-server nativo en la Mac, con Metal). Solo en el host.
+
+Dos servidores: `qwen` (detector de privacidad, 11.2) y `embeddings` (memoria y búsqueda, 7.6).
 
 El contenedor no tiene GPU ni memoria suficiente: llama-server corre en la Mac, escucha solo
 en 127.0.0.1 y exige una clave (del Llavero, vía la variable `LLAMA_API_KEY`, nunca en la
@@ -14,12 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+import yaml
 
 from asistente.privacy.engine import PrivacyConfig
 
 
 @dataclass
 class ServerConfig:
+    name: str  # qwen | embeddings (nombre de log y pid)
     file: str
     download_url: str
     models_dir: Path
@@ -32,11 +36,13 @@ class ServerConfig:
     draft_file: str = ""
     draft_url: str = ""
     draft_max: int = 8
+    embedding: bool = False
 
     @classmethod
     def load(cls, config_dir: Path) -> "ServerConfig":
         q = PrivacyConfig.load(config_dir).qwen
         return cls(
+            name="qwen",
             file=str(q.get("file") or "Qwen3.5-4B-Q8_0.gguf"),
             download_url=str(q.get("download_url") or ""),
             models_dir=Path(
@@ -49,6 +55,28 @@ class ServerConfig:
             draft_file=str((q.get("draft") or {}).get("file") or ""),
             draft_url=str((q.get("draft") or {}).get("download_url") or ""),
             draft_max=int((q.get("draft") or {}).get("max_tokens") or 8),
+        )
+
+    @classmethod
+    def load_embeddings(cls, config_dir: Path) -> "ServerConfig | None":
+        path = config_dir / "memory.yaml"
+        if not path.exists():
+            return None
+        e = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("embeddings") or {}
+        if not e.get("file"):
+            return None
+        return cls(
+            name="embeddings",
+            file=str(e["file"]),
+            download_url=str(e.get("download_url") or ""),
+            models_dir=Path(
+                str(e.get("models_dir") or "~/Library/Caches/gita-ai/models")
+            ).expanduser(),
+            port=int(e.get("port") or 8792),
+            ctx=int(e.get("ctx") or 8192),
+            parallel=int(e.get("parallel") or 2),
+            alias=str(e.get("model") or "qwen3-embedding"),
+            embedding=True,
         )
 
     @property
@@ -121,19 +149,20 @@ def fetch(path: Path, url: str, echo=print, attempts: int = 30) -> None:
     part.rename(path)
 
 
-def _pid_file(data_dir: Path) -> Path:
-    return data_dir / "qwen.pid"
+def _pid_file(data_dir: Path, name: str) -> Path:
+    return data_dir / f"{name}.pid"
 
 
 def start(cfg: ServerConfig, api_key: str, data_dir: Path, echo=print, wait_s: int = 180) -> str:
     """Arranca llama-server si no está corriendo. Devuelve una descripción del estado."""
     if healthy(cfg):
-        return f"Qwen ya estaba en marcha en {cfg.url}"
+        return f"{cfg.alias} ya estaba en marcha en {cfg.url}"
     binary = shutil.which("llama-server")
     if not binary:
         raise QwenServerError("Falta llama-server: instala con `brew install llama.cpp`.")
     download(cfg, echo)
     data_dir.mkdir(parents=True, exist_ok=True)
+    log = data_dir / f"{cfg.name}.log"
     args = [
         binary,
         "-m", str(cfg.model_path),
@@ -143,10 +172,14 @@ def start(cfg: ServerConfig, api_key: str, data_dir: Path, echo=print, wait_s: i
         "-c", str(cfg.ctx),
         "-np", str(cfg.parallel),
         "--alias", cfg.alias,
-        "--reasoning", "off",
         "--no-webui",
-        "--log-file", str(data_dir / "qwen.log"),
+        "--log-file", str(log),
     ]  # fmt: skip
+    if cfg.embedding:
+        # Qwen3-Embedding usa el último token; lotes del tamaño del contexto (textos largos).
+        args += ["--embedding", "--pooling", "last", "-b", str(cfg.ctx), "-ub", str(cfg.ctx)]
+    else:
+        args += ["--reasoning", "off"]
     if cfg.draft_path:
         args += [
             "-md", str(cfg.draft_path),
@@ -163,22 +196,20 @@ def start(cfg: ServerConfig, api_key: str, data_dir: Path, echo=print, wait_s: i
         stderr=subprocess.DEVNULL,
         start_new_session=True,  # sigue vivo al cerrar la terminal
     )
-    _pid_file(data_dir).write_text(str(proc.pid))
+    _pid_file(data_dir, cfg.name).write_text(str(proc.pid))
     echo(f"Cargando {cfg.file} en llama-server (pid {proc.pid})…")
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            raise QwenServerError(
-                f"llama-server terminó (código {proc.returncode}); revisa {data_dir / 'qwen.log'}"
-            )
+            raise QwenServerError(f"llama-server terminó (código {proc.returncode}); revisa {log}")
         if healthy(cfg):
-            return f"Qwen listo en {cfg.url}"
+            return f"{cfg.alias} listo en {cfg.url}"
         time.sleep(1)
-    raise QwenServerError(f"llama-server no respondió en {wait_s} s; revisa {data_dir}/qwen.log")
+    raise QwenServerError(f"llama-server no respondió en {wait_s} s; revisa {log}")
 
 
-def stop(data_dir: Path) -> bool:
-    pid_file = _pid_file(data_dir)
+def stop(data_dir: Path, name: str = "qwen") -> bool:
+    pid_file = _pid_file(data_dir, name)
     if not pid_file.exists():
         return False
     try:

@@ -106,6 +106,14 @@ El log queda en `data/qwen.log`. Para comparar modelos (efectividad y latencia):
 
 Ajusta `config/privacy.yaml` (tu identidad, organizaciones, nombres internos, excepciones; `detector: qwen` o `spacy`). Para comparar la calidad sin la capa: `PRIVACY_ENABLED=false` en `.env` y `uv run asistente up`.
 
+## Base de datos y memoria
+
+En el contenedor, las conversaciones, la auditoría y la memoria viven en **Postgres 17 + pgvector** (servicio `db`, sin puertos publicados). La contraseña la genera `asistente up` en el Llavero. Al primer arranque se migró `data/asistente.db`; el respaldo está en `data/asistente-respaldo-sqlite.db`.
+
+Los **embeddings son locales**: Qwen3-Embedding-0.6B en un segundo llama-server (`127.0.0.1:8792`), que `asistente up` arranca junto con Qwen. `uv run asistente qwen status` prueba los dos.
+
+**Documentos estratégicos:** pon planes, proyectos y otros documentos (pdf, docx, xlsx, md, txt) en `data/conocimiento/`. Esa carpeta no va a git y se indexa para la búsqueda semántica (H4c).
+
 ## Carbonio y VPN
 
 El correo de Carbonio (`/service/soap`) lo bloquea la protección del BCV si la conexión sale por una IP de VPN (responde 503; login y Files sí funcionan). Con ExpressVPN, excluye solo la IP del webmail del túnel:

@@ -79,6 +79,8 @@ def settings(tmp_path: Path, config_dir: Path) -> Settings:
         data_dir=tmp_path / "data",
         database_url=f"sqlite:///{tmp_path / 'data' / 'test.db'}",
         web_dist=tmp_path / "web",
+        # Sin servidor de embeddings real: las pruebas de memoria usan uno simulado.
+        embeddings_base_url="http://127.0.0.1:9",
     )
 
 

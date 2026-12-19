@@ -299,6 +299,17 @@ function StatusPanel({ status, error }: { status: Status | null; error: string |
         Modelo: {status.model.name}
       </div>
       {status.privacy && <PrivacyRow p={status.privacy} />}
+      {status.storage && (
+        <div className="row" title={status.storage.memory?.detail}>
+          <span className={status.storage.memory?.ok ? "dot ok" : "dot bad"} />
+          Memoria
+          <span className="muted">
+            {" "}
+            — {status.storage.database === "postgres" ? "Postgres + pgvector" : "SQLite"}
+            {status.storage.memory?.ok ? ", embeddings locales" : ", sin embeddings"}
+          </span>
+        </div>
+      )}
       {status.connectors.map((c) => (
         <div key={c.name} className="row" title={c.detail}>
           <span className={c.state === "ok" ? "dot ok" : c.state === "error" ? "dot bad" : "dot off"} />

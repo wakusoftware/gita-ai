@@ -112,7 +112,13 @@ class Settings(BaseSettings):
     # En el contenedor se escucha en 0.0.0.0; compose publica solo en 127.0.0.1.
     app_host: str = "127.0.0.1"
     app_port: int = 8787
+    # SQLite en pruebas y en la Mac; Postgres + pgvector en el contenedor (compose lo fija).
     database_url: str = "sqlite:///./data/asistente.db"
+    postgres_password: SecretStr | None = None  # Docker secret generado en el Llavero
+    # Embeddings locales (Qwen3-Embedding en llama.cpp, nativo en la Mac; 7.6, 11.2).
+    embeddings_base_url: str = "http://127.0.0.1:8792"
+    embeddings_model: str = "qwen3-embedding"
+    embeddings_dims: int = 1024
     log_level: str = "INFO"
     config_dir: Path = Path("./config")
     data_dir: Path = Path("./data")
@@ -158,8 +164,20 @@ class Settings(BaseSettings):
     def sqlite_path(self) -> Path:
         prefix = "sqlite:///"
         if not self.database_url.startswith(prefix):
-            raise ValueError("En la Fase 1 DATABASE_URL debe ser sqlite:///<ruta>.")
+            raise ValueError("DATABASE_URL no es sqlite:///<ruta>.")
         return Path(self.database_url.removeprefix(prefix))
+
+    @property
+    def postgres_dsn(self) -> str:
+        """`DATABASE_URL` con la contraseña del Docker secret (nunca va en la URL de .env)."""
+        from urllib.parse import quote, urlsplit, urlunsplit
+
+        url = urlsplit(self.database_url)
+        if not self.postgres_password or url.password:
+            return self.database_url
+        password = quote(self.postgres_password.get_secret_value(), safe="")
+        netloc = f"{url.username}:{password}@{url.hostname}" + (f":{url.port}" if url.port else "")
+        return urlunsplit(url._replace(netloc=netloc))
 
     @property
     def openai_key(self) -> str | None:

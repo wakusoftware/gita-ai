@@ -93,6 +93,7 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
             await detector.health()  # vuelve a probar si Qwen estaba caído
         return {
             "privacy": rt.privacy.status(),
+            "storage": {"database": rt.database, "memory": rt.memory_status},
             "assistant": settings.assistant_name,
             "model": {"provider": rt.main.provider.value, "name": rt.main.name},
             "connectors": [

@@ -1,0 +1,14 @@
+# Memoria y búsqueda semántica (especificación 7.6, D13, D14).
+
+# Embeddings locales: ningún texto sale de la Mac para indexar (11.2). llama-server nativo,
+# arrancado por `asistente up` junto con Qwen. El contenedor lo alcanza por
+# host.docker.internal (EMBEDDINGS_BASE_URL en compose.yaml).
+embeddings:
+  model: qwen3-embedding
+  file: Qwen3-Embedding-0.6B-Q8_0.gguf
+  download_url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q8_0.gguf
+  models_dir: ~/Library/Caches/gita-ai/models
+  port: 8792          # EMBEDDINGS_BASE_URL debe apuntar a este puerto
+  ctx: 8192
+  parallel: 2
+  dims: 1024
