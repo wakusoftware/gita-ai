@@ -119,6 +119,8 @@ class Settings(BaseSettings):
     embeddings_base_url: str = "http://127.0.0.1:8792"
     embeddings_model: str = "qwen3-embedding"
     embeddings_dims: int = 1024
+    # Indexación documental en segundo plano (H4c); las pruebas la apagan.
+    knowledge_indexing: bool = True
     log_level: str = "INFO"
     config_dir: Path = Path("./config")
     data_dir: Path = Path("./data")

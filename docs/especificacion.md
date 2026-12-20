@@ -504,6 +504,16 @@ Reglas:
   - Antes de cada llamada al modelo se inyectan hasta 6 recuerdos activos relevantes al último mensaje. Pasan por la capa de privacidad.
   - Duplicados: si un recuerdo nuevo se parece a uno existente por encima de 0,78, se actualiza el existente. Por debajo de 0,55 de similitud, un recuerdo no se considera relevante. Umbrales medidos con Qwen3-Embedding.
   - Interfaz: panel **Memoria** con dos listas, por aprobar y activos, donde se puede editar, aprobar y borrar. Cada cambio queda en la auditoría.
+- **Implementación de la búsqueda documental (H4c):**
+  - **Fragmentos:** viven en el mismo *store* (namespace `("conocimiento", fuente)`, campo `texto`). Cada uno mide ~1500 caracteres con 200 de solapamiento y lleva su ubicación: página del PDF, hoja del Excel o sección del Word/Markdown.
+  - **Inventario:** la tabla `doc_index` guarda la versión de cada documento (mtime y tamaño, `updated_at` de Files o Monday, id del correo) más una versión de la extracción. Así se indexa solo lo nuevo o modificado, y se borra lo que desaparece de la fuente.
+  - **Indexador:** corre en segundo plano según `config/knowledge.yaml`.
+    - `data/conocimiento/`: cada 5 min.
+    - Correo de entrada y enviados de los últimos 90 días: cada 30 min. Un correo ya indexado no se vuelve a leer.
+    - tars, recorrido recursivo con el acceso acotado: cada 30 min.
+    - Monday, por GraphQL de solo lectura y solo en los tableros de `config/monday_boards.yaml`: cada 30 min. Indexa nombres, columnas de texto y las últimas 10 actualizaciones; **nunca estado ni fechas**.
+  - **Herramienta `buscar_documentos(consulta, fuentes)`:** búsqueda semántica con refuerzo por palabras clave, como máximo 3 fragmentos por documento. Devuelve cada fragmento con su cita (fuente, título, página o sección, fecha, enlace o id para leerlo completo). El resultado sale seudonimizado como cualquier otro resultado de herramienta.
+  - **Panel:** estado por fuente (documentos, fragmentos, progreso, error) y botón **Reindexar**.
 - Se evaluará un grafo temporal (Graphiti) solo si aparece una necesidad real de relaciones y vigencias en el tiempo.
 
 ### 7.7 Tareas de larga duración, hasta 24 horas (D16)

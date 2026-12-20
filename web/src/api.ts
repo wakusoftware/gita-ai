@@ -39,12 +39,20 @@ export type Status = {
   assistant: string;
   user?: string | null;
   privacy?: PrivacyStatus;
-  storage?: { database: string; memory: { ok: boolean; detail: string } | null };
+  storage?: {
+    database: string;
+    memory: { ok: boolean; detail: string } | null;
+  };
   model: { provider: string; name: string };
   connectors: ConnectorStatus[];
 };
 
-export type Thread = { id: string; title: string; created_at: string; updated_at: string };
+export type Thread = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
 
 export type ApprovalAction = {
   name: string;
@@ -78,16 +86,21 @@ async function get<T>(path: string): Promise<T> {
 export const fetchStatus = () => get<Status>("/api/status");
 export const fetchThreads = () => get<Thread[]>("/api/threads");
 export const fetchThread = (id: string) =>
-  get<{ id: string; messages: StoredMessage[]; pending_approval: Approval | null }>(
-    `/api/threads/${encodeURIComponent(id)}`,
-  );
+  get<{
+    id: string;
+    messages: StoredMessage[];
+    pending_approval: Approval | null;
+  }>(`/api/threads/${encodeURIComponent(id)}`);
 export const fetchApprovals = () => get<PendingApproval[]>("/api/approvals");
 
 export type ChatEvent =
   | { event: "thread"; data: { id: string } }
   | { event: "token"; data: { text: string } }
   | { event: "tool_start"; data: ToolTrace }
-  | { event: "tool_end"; data: { id: string; name: string; chars: number; ok: boolean } }
+  | {
+      event: "tool_end";
+      data: { id: string; name: string; chars: number; ok: boolean };
+    }
   | { event: "approval"; data: Approval }
   | { event: "error"; data: { message: string } }
   | { event: "done"; data: Record<string, never> };
@@ -99,7 +112,12 @@ export function streamChat(
   onEvent: (e: ChatEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  return streamPost("/api/chat", { message, thread_id: threadId }, onEvent, signal);
+  return streamPost(
+    "/api/chat",
+    { message, thread_id: threadId },
+    onEvent,
+    signal,
+  );
 }
 
 export function streamDecision(
@@ -107,7 +125,11 @@ export function streamDecision(
   decisions: Decision[],
   onEvent: (e: ChatEvent) => void,
 ): Promise<void> {
-  return streamPost(`/api/approvals/${encodeURIComponent(threadId)}`, { decisions }, onEvent);
+  return streamPost(
+    `/api/approvals/${encodeURIComponent(threadId)}`,
+    { decisions },
+    onEvent,
+  );
 }
 
 async function streamPost(
@@ -156,7 +178,10 @@ function parseBlock(block: string): ChatEvent | null {
     else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
   if (!event) return null;
-  return { event, data: data.length ? JSON.parse(data.join("\n")) : {} } as ChatEvent;
+  return {
+    event,
+    data: data.length ? JSON.parse(data.join("\n")) : {},
+  } as ChatEvent;
 }
 
 // --- memoria (7.6) -------------------------------------------------------------------
@@ -173,7 +198,11 @@ export type Memory = {
   motivo: string | null;
 };
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const r = await fetch(path, {
     method,
     headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
@@ -198,3 +227,24 @@ export const approveMemory = (id: string) =>
   send<Memory>("POST", `/api/memories/${encodeURIComponent(id)}/approve`);
 export const deleteMemory = (id: string) =>
   send<{ ok: boolean }>("DELETE", `/api/memories/${encodeURIComponent(id)}`);
+
+// --- búsqueda documental (H4c) ------------------------------------------------------
+
+export type KnowledgeSource = {
+  estado: string;
+  ultimo: string | null;
+  duracion_s: number | null;
+  nuevos: number;
+  borrados: number;
+  progreso: string | null;
+  error: string | null;
+  documentos: number;
+  fragmentos: number;
+};
+
+export const fetchKnowledge = () =>
+  get<{ disponible: boolean; fuentes: Record<string, KnowledgeSource> }>(
+    "/api/knowledge",
+  );
+export const reindexKnowledge = () =>
+  send<{ ok: boolean }>("POST", "/api/knowledge/reindex");

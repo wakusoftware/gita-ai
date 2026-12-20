@@ -112,6 +112,15 @@ En el contenedor, las conversaciones, la auditoría y la memoria viven en **Post
 
 Los **embeddings son locales**: Qwen3-Embedding-0.6B en un segundo llama-server (`127.0.0.1:8792`), que `asistente up` arranca junto con Qwen. `uv run asistente qwen status` prueba los dos.
 
+**Búsqueda en documentos:**
+- El asistente busca por significado en:
+  - los documentos de `data/conocimiento/` (pdf, docx, xlsx, md, txt, csv);
+  - el correo de los últimos 90 días;
+  - la carpeta tars;
+  - los textos y actualizaciones de Monday.
+- Para agregar un documento, déjalo en `data/conocimiento/`: se indexa en menos de 5 minutos, o al instante con **Reindexar** en el panel de estado.
+- Todo se indexa en local: los embeddings corren en la Mac, y OpenAI solo ve los fragmentos que responden una pregunta, seudonimizados.
+
 **Memoria del usuario:**
 - Al final de cada turno, el asistente propone recuerdos: preferencias, personas, decisiones.
 - Lo tuyo se guarda solo. Lo que menciona a terceros o sale de correos y tareas espera tu aprobación.

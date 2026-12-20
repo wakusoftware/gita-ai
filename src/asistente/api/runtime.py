@@ -13,6 +13,11 @@ from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.db import open_database
+from asistente.knowledge.index import KnowledgeIndex
+from asistente.knowledge.indexer import KnowledgeIndexer
+from asistente.knowledge.indexer import load_config as load_knowledge_config
+from asistente.knowledge.sources import MondayReader
+from asistente.knowledge.tools import build_knowledge_tool
 from asistente.llm.factory import ModelProfile, build_chat_model
 from asistente.memory.bank import MemoryBank
 from asistente.memory.embeddings import open_embeddings
@@ -44,8 +49,12 @@ class Runtime:
     extractor: MemoryExtractor | None = None
     memory_status: dict | None = None
     database: str = "sqlite"
+    knowledge: KnowledgeIndex | None = None
+    indexer: KnowledgeIndexer | None = None
 
     async def aclose(self) -> None:
+        if self.indexer is not None:
+            await self.indexer.stop()
         if self.extractor is not None:
             await self.extractor.drain()
         await self._stack.aclose()
@@ -58,6 +67,7 @@ async def start_runtime(
     native_factories: dict | None = None,
     privacy_transport=None,
     embeddings_transport=None,
+    monday_transport=None,
 ) -> Runtime:
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
@@ -91,7 +101,7 @@ async def start_runtime(
             await privacy.detector.health()
         if privacy.enabled:
             tools.append(build_calc_tool())
-        bank = extractor = memory_mw = None
+        bank = extractor = memory_mw = knowledge = indexer = None
         approvals = connectors.write_tools()
         if storage.store is not None:
             bank = MemoryBank(storage.store)
@@ -100,6 +110,11 @@ async def start_runtime(
             memory_mw = MemoryContext(bank)
             tools += build_memory_tools(bank, privacy)
             approvals = approvals + MEMORY_WRITE_TOOLS
+            # Búsqueda documental (H4c): mismo store, namespace ("conocimiento", fuente).
+            knowledge = KnowledgeIndex(storage.store, storage.db)
+            await knowledge.setup()
+            indexer = build_indexer(settings, knowledge, connectors, monday_transport)
+            tools.append(build_knowledge_tool(knowledge))
         agent = build_agent(
             settings,
             main.model,
@@ -114,7 +129,7 @@ async def start_runtime(
     except BaseException:
         await stack.aclose()
         raise
-    return Runtime(
+    rt = Runtime(
         settings,
         main,
         connectors,
@@ -129,6 +144,28 @@ async def start_runtime(
         extractor=extractor,
         memory_status=memory_status,
         database=storage.db.dialect,
+        knowledge=knowledge,
+        indexer=indexer,
+    )
+    if indexer is not None and settings.knowledge_indexing:
+        indexer.start()
+    return rt
+
+
+def build_indexer(
+    settings: Settings, index: KnowledgeIndex, connectors: ConnectorManager, monday_transport=None
+) -> KnowledgeIndexer:
+    monday = None
+    boards = load_boards(settings.config_dir)
+    if settings.monday_api_token and connectors.tool("get_board_items_page") is not None:
+        monday = MondayReader(settings.monday_api_token.get_secret_value(), monday_transport)
+    return KnowledgeIndexer(
+        index,
+        load_knowledge_config(settings.config_dir),
+        settings.data_dir,
+        carbonio=connectors.natives.get("carbonio"),
+        monday=monday,
+        boards=boards,
     )
 
 

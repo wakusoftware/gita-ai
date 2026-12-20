@@ -1,0 +1,19 @@
+# Búsqueda documental (spec 7.6, H4c). Indexación incremental en segundo plano con los
+# embeddings locales; solo se procesa lo nuevo o modificado. Nada se envía a OpenAI para
+# indexar: el modelo solo ve los fragmentos que devuelve la búsqueda, seudonimizados.
+
+sources:
+  conocimiento:            # documentos estratégicos del dueño
+    enabled: true
+    dir: conocimiento        # relativo a data/
+    every_min: 5
+  correo:                  # Carbonio: entrada y enviados
+    enabled: true
+    days: 90
+    every_min: 30
+  tars:                    # Carbonio Files: solo la carpeta tars y subcarpetas
+    enabled: true
+    every_min: 30
+  monday:                  # tableros de config/monday_boards.yaml (textos y actualizaciones)
+    enabled: true
+    every_min: 30

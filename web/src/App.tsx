@@ -5,7 +5,10 @@ import {
   fetchApprovals,
   fetchStatus,
   fetchThread,
+  fetchKnowledge,
   fetchMemories,
+  reindexKnowledge,
+  type KnowledgeSource,
   fetchThreads,
   streamChat,
   streamDecision,
@@ -428,6 +431,7 @@ function StatusPanel({
           Modelo: {status.model.name}
         </div>
         {status.privacy && <PrivacyRow p={status.privacy} />}
+        <KnowledgeRows />
         {status.storage && (
           <div className="row" title={status.storage.memory?.detail}>
             <span
@@ -769,5 +773,71 @@ function MessageActions({ text }: { text: string }) {
         <Icon d={copied ? ICONS.check : ICONS.copy} />
       </button>
     </div>
+  );
+}
+
+const SOURCE_NAMES: Record<string, string> = {
+  conocimiento: "Documentos estratégicos",
+  correo: "Correo (90 días)",
+  tars: "Archivos de tars",
+  monday: "Monday",
+};
+
+function KnowledgeRows() {
+  const [data, setData] = useState<Record<string, KnowledgeSource> | null>(
+    null,
+  );
+  const load = useCallback(async () => {
+    try {
+      const r = await fetchKnowledge();
+      setData(r.disponible ? r.fuentes : null);
+    } catch {
+      setData(null);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 10000);
+    return () => clearInterval(t);
+  }, [load]);
+  if (!data) return null;
+  return (
+    <>
+      <div className="row status-sub">
+        Búsqueda en documentos
+        <button
+          className="link-btn"
+          onClick={() => void reindexKnowledge().then(load)}
+          title="Revisar ahora todas las fuentes"
+        >
+          Reindexar
+        </button>
+      </div>
+      {Object.entries(data).map(([name, s]) => {
+        const dot =
+          s.estado === "ok"
+            ? "dot ok"
+            : s.estado === "indexando"
+              ? "dot run"
+              : s.estado === "error"
+                ? "dot bad"
+                : "dot off";
+        const detail =
+          s.estado === "indexando"
+            ? `indexando ${s.progreso ?? "…"}`
+            : s.estado === "error"
+              ? `error: ${s.error}`
+              : s.estado === "ok" || s.documentos
+                ? `${s.documentos} docs · ${s.fragmentos} fragmentos`
+                : s.estado;
+        return (
+          <div key={name} className="row" title={s.error ?? detail}>
+            <span className={dot} />
+            {SOURCE_NAMES[name] ?? name}
+            <span className="muted"> — {detail}</span>
+          </div>
+        );
+      })}
+    </>
   );
 }

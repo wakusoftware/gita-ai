@@ -77,6 +77,8 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
 .status[open] summary .chev { transform: rotate(180deg); }
 .status-rows { padding: 4px 12px; max-height: 40vh; overflow-y: auto; }
 .status .row { display: flex; align-items: center; gap: 8px; padding: 3px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.status-sub { margin-top: 8px; color: var(--muted); }
+.link-btn { margin-left: auto; background: none; border: 0; color: var(--link); cursor: pointer; font-size: 0.95em; padding: 0; }
 .status.error { color: var(--bad); padding: 8px 12px; }
 
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }

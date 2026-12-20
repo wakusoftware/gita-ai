@@ -196,6 +196,29 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
     ) -> list[dict[str, Any]]:
         return await rt.audit.list(limit=min(limit, 1000), thread_id=thread_id)
 
+    # --- búsqueda documental (H4c) ---------------------------------------------------
+
+    @app.get("/api/knowledge", dependencies=auth)
+    async def knowledge_status(rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        if rt.indexer is None:
+            return {"disponible": False, "fuentes": {}}
+        return {"disponible": True, "fuentes": await rt.indexer.status()}
+
+    @app.get("/api/knowledge/documents", dependencies=auth)
+    async def knowledge_documents(
+        rt: Runtime = Depends(runtime), fuente: str | None = None
+    ) -> list[dict[str, Any]]:
+        if rt.knowledge is None:
+            return []
+        return await rt.knowledge.documents(fuente)
+
+    @app.post("/api/knowledge/reindex", dependencies=auth)
+    async def knowledge_reindex(rt: Runtime = Depends(runtime)) -> dict[str, bool]:
+        if rt.indexer is None:
+            raise HTTPException(status_code=503, detail="Búsqueda documental no disponible.")
+        rt.indexer.trigger()
+        return {"ok": True}
+
     # --- memoria (7.6): ver, corregir, aprobar y borrar recuerdos ---------------------
 
     def _bank(rt: Runtime):
