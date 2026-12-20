@@ -492,6 +492,23 @@ Un **supervisor** recibe la petición, decide qué subagentes intervienen (puede
 - Se mide antes de adoptarlo: el supervisor solo reemplaza al agente único si las evaluaciones de la sección 14 no empeoran en precisión ni en latencia.
 - No se usa la orquestación multi-agente nativa de OpenAI (beta): ata el razonamiento a un proveedor y la Fase 2 usa modelo local.
 
+**Implementación (H6, entrega 4).** `src/asistente/agent/supervisor.py`, detrás de `AGENT_MODE=supervisor` (por omisión `single`).
+
+- Cada especialista es un agente de LangChain sin *checkpointer*, envuelto como herramienta del supervisor (`consultar_agenda`, `consultar_proyectos`, `consultar_comunicaciones`, `consultar_analista`). Recibe un pedido autocontenido y devuelve los datos completos, con ids y enlaces.
+- El paralelismo sale de que el supervisor puede llamar a varias herramientas en un mismo paso.
+- Los especialistas solo tienen herramientas de **lectura**. Las escrituras, `crear_tarea`, la memoria y los documentos quedan en el supervisor. Así la aprobación, la barrera y la auditoría son las mismas que con el agente único, y ninguna escritura se origina en un especialista.
+- Cada especialista hereda el hilo del supervisor. Con eso usa la misma bóveda de seudonimización (11.2), la misma auditoría y el mismo presupuesto de la tarea (7.7).
+- Su texto no llega al chat (etiqueta `nostream`). Lo que consultó se lista bajo su llamada en "Fuentes consultadas".
+- Los gráficos que produce el Analista se muestran igual que si los hubiera generado el supervisor.
+- Pasos por delegación: `SUBAGENT_STEPS` (40).
+
+**Medición (2026-12-20, 21 evaluaciones de la sección 14 con el modelo real).** Las evaluaciones cuentan lo que consultó cada especialista (`tests/evals/events.py`), así que la misma batería sirve en ambos modos.
+
+- **Precisión:** 21 de 21 en ambos modos. El fallo de privacidad del agente único fue puntual: pasó al repetirla.
+- **Latencia:** el supervisor tarda en promedio **unas 2 veces más**: cada consulta suma una llamada al especialista y otra para redactar. Ejemplos: estado de proyectos 11 s → 32 s, mi día 11 s → 26 s, resumen de correos 10 s → 30 s.
+
+**Decisión:** queda `AGENT_MODE=single` por omisión, porque el supervisor empeora la latencia. Se vuelve a medir cuando haya consultas de varios dominios que ganen con el paralelismo (investigación profunda, H6b) o con la voz (H7), que delega en el backend.
+
 ### 7.6 Memoria persistente y búsqueda semántica (D13, D14)
 
 Capas de memoria, de lo efímero a lo durable:
@@ -711,7 +728,17 @@ micrófono ⇄ WebRTC ⇄ GPT-Live 1.2 (voz) ⇄ client delegation ⇄ backend (
 - Idioma fijo en español para mejorar la transcripción de nombres propios; lista opcional de términos frecuentes (nombres de proyectos y personas) como ayuda al transcriptor.
 - Objetivo de latencia, no garantía: primer audio en menos de 3 segundos para consultas simples. Medirlo y registrarlo.
 
-### 8.3 Alternativa no elegida
+### 8.3 Dictado local en el chat (decisión del dueño, 2026-12-20)
+
+Botón de micrófono en el cuadro de texto del chat: el dueño habla, el audio se transcribe **en la Mac** y el texto aparece en el cuadro para revisarlo y enviarlo. Es distinto de la conversación de voz (8.1): no responde hablando.
+
+- **Modelo local:** Whisper en **whisper.cpp** (`whisper-server`, Metal), **nativo en la Mac** igual que Qwen y los embeddings. Escucha solo en `127.0.0.1`, puerto 8791, con clave en el Llavero, y se gestiona con `asistente whisper start|stop|status`. El contenedor lo alcanza por `host.docker.internal`.
+- **Elección del modelo:** se mide como el detector de privacidad, con un script de banco y audios de prueba en español con nombres del BCV, comparando la tasa de error por palabra y la latencia. Candidatos: `large-v3-turbo` (el preferido por velocidad) y `large-v3`. Para nombres propios se usa el idioma fijo `es` y un *prompt* inicial con los términos frecuentes (8.2).
+- **Privacidad:** el audio **no sale de la Mac**. El texto transcrito entra al chat como cualquier mensaje y pasa por la seudonimización (11.2) antes de llegar a OpenAI.
+- **Flujo:** el navegador graba (MediaRecorder) y envía el audio a `POST /api/transcribe`; el backend lo reenvía a whisper-server y devuelve el texto. Sin red no hay respaldo en la nube: si Whisper está apagado, el botón se desactiva con el aviso.
+- La cadena alternativa de 8.1 (`SpeechToText`) puede usar este mismo transcriptor local.
+
+### 8.4 Alternativa no elegida
 
 Realtime API con `gpt-realtime-2.1` como agente de voz completo (razonamiento y herramientas dentro de la sesión de voz): pondría las herramientas fuera del backend y de sus controles. Se descarta.
 
@@ -920,8 +947,9 @@ LLM_ZONE=external                   # external | internal
 
 # Voz
 VOICE_ENABLED=true
-STT_PROVIDER=openai
+STT_PROVIDER=openai                 # voz conversacional (8.1)
 STT_MODEL=gpt-transcribe
+DICTATION_URL=http://host.docker.internal:8791   # whisper.cpp local, dictado en el chat (8.3)
 TTS_PROVIDER=openai
 VOICE_MODEL=gpt-live-1.2             # GPT-Live con client delegation (8.1)
 TTS_MODEL=gpt-realtime-2.1-mini     # solo para la cadena alternativa
@@ -986,7 +1014,7 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H5 | Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06; CU-01 combina todas las fuentes |
 | H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7), **sandbox** (7.8) y **documentos Word, PDF, Markdown y texto** (7.10) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; CU-12 con plantilla, vista previa, visor, versiones y descarga; gráficos de matplotlib/scikit-learn en el chat y en documentos; todo auditado |
 | H6b | **Búsqueda web e investigación profunda** (7.11) | CU-13 y CU-14; consultas con datos internos solo tras aprobación; `leer_pagina` no alcanza direcciones internas; informe con citas exportable; cero datos sembrados en consultas sin aprobar |
-| H7 | **Voz con GPT-Live** (8.1) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; latencia medida |
+| H7 | **Voz con GPT-Live** (8.1), **dictado local con Whisper** (8.3) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; dictado en el chat sin que el audio salga de la Mac; latencia medida |
 | H8 | Briefing y cruce de compromisos | CU-07 y CU-08; briefing programado como pantalla de inicio del HUD |
 | H9 | Endurecimiento | Evaluaciones de la sección 14; imagen reducida y revisada; instalación desde cero con Docker |
 

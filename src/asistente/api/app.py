@@ -468,6 +468,8 @@ async def _stream_turn(
     async for mode, data in stream:
         if mode == "messages":
             chunk, meta = data
+            if "|" in meta.get("langgraph_checkpoint_ns", ""):
+                continue  # mensajes internos de un especialista (supervisor, 7.5)
             # Fragmentos (streaming) o mensaje completo (modelos sin streaming).
             if isinstance(chunk, AIMessage) and meta.get("langgraph_node") == "model":
                 text = restore.feed(chunk.text) if chunk.text else ""
@@ -567,6 +569,8 @@ def _tool_end(msg: ToolMessage) -> dict:
     artifact = getattr(msg, "artifact", None)
     if isinstance(artifact, dict) and artifact.get("archivos"):
         out["files"] = artifact["archivos"]
+    if isinstance(artifact, dict) and artifact.get("consultas"):
+        out["sub"] = artifact["consultas"]  # lo que consultó un especialista (7.5)
     return out
 
 

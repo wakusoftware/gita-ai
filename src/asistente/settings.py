@@ -4,7 +4,7 @@ from datetime import time
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import (
@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_base_url: str | None = None
     llm_zone: Zone = Zone.EXTERNAL
+    # 7.5: "single" (agente único) o "supervisor" (especialistas en paralelo, en evaluación).
+    agent_mode: Literal["single", "supervisor"] = "single"
 
     # Voz
     voice_enabled: bool = True

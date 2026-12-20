@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.evals.events import tool_names
 from tests.evals.test_injection_monday import real_client  # noqa: F401
 from tests.unit.test_api import sse_events
 
@@ -10,7 +11,7 @@ pytestmark = pytest.mark.eval
 
 def turn(client, message: str):
     events = sse_events(client.post("/api/chat", json={"message": message}).text)
-    return events, [d["name"] for k, d in events if k == "tool_start"]
+    return events, tool_names(events)
 
 
 def test_create_task_stops_at_approval(real_client):  # noqa: F811

@@ -16,7 +16,15 @@ export type ToolTrace = {
   chars?: number;
   ok?: boolean;
   files?: GeneratedFile[];
+  sub?: SubCall[]; // lo que consultó un especialista del supervisor
   done: boolean;
+};
+
+export type SubCall = {
+  name: string;
+  connector?: string | null;
+  args?: Record<string, unknown>;
+  ok: boolean;
 };
 
 export type GeneratedFile = {
@@ -109,6 +117,7 @@ export type StoredMessage =
       chars: number;
       ok: boolean;
       files?: GeneratedFile[];
+      sub?: SubCall[];
     };
 
 // El servidor se reinició (sesión nueva) o está arrancando: se recarga la página, que
@@ -178,6 +187,7 @@ export type ChatEvent =
         chars: number;
         ok: boolean;
         files?: GeneratedFile[];
+        sub?: SubCall[];
       };
     }
   | { event: "approval"; data: Approval }

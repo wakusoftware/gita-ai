@@ -116,11 +116,12 @@ def build_agent(
     tool_middleware: list[AgentMiddleware] | None = None,
     privacy: PrivacyEngine | None = None,
     memory_middleware: AgentMiddleware | None = None,
+    prompt_extra: str = "",
 ):
     @dynamic_prompt
     def system_prompt(request: ModelRequest) -> str:
         # Fecha, hora y perfil se recalculan en cada llamada al modelo.
-        return render_system_prompt(settings)
+        return render_system_prompt(settings) + prompt_extra
 
     if privacy is not None and privacy.enabled:
         # Usos internos del modelo rápido (resúmenes, tope de resultados) también seudonimizados.

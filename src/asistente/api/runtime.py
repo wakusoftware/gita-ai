@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
 from asistente.agent.builder import build_agent
+from asistente.agent.supervisor import build_supervisor
 from asistente.api.threads import ThreadStore
 from asistente.audit.store import AuditStore, GuardAndAudit
 from asistente.connectors.agenda import build_agenda_tool
@@ -170,7 +171,12 @@ async def start_runtime(
         if carbonio is not None:
             tools.append(build_save_tool(files, carbonio.files))
             approvals = approvals + ["files_save_generated"]
-        agent = build_agent(
+        build = build_agent
+        extra: dict = {}
+        if settings.agent_mode == "supervisor":
+            # 7.5: supervisor con especialistas de solo lectura (en evaluación, apagado).
+            build, extra = build_supervisor, {"connector_of": connectors.connector_of}
+        agent = build(
             settings,
             main.model,
             fast.model,
@@ -180,6 +186,7 @@ async def start_runtime(
             tool_middleware=[GuardAndAudit(audit, guard, connectors.connector_of)],
             privacy=privacy,
             memory_middleware=memory_mw,
+            **extra,
         )
     except BaseException:
         await stack.aclose()

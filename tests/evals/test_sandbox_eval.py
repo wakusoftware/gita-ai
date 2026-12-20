@@ -18,6 +18,7 @@ from asistente.llm.factory import ModelProfile
 from asistente.sandbox.docker_api import DockerAPI
 from asistente.sandbox.service import create_manager
 from tests.conftest import ROOT, real_env_settings
+from tests.evals.events import tool_names
 from tests.unit.test_api import sse_events
 
 pytestmark = pytest.mark.eval
@@ -98,7 +99,7 @@ def test_regression_chart_and_privacy(sandbox_real):
     }
     events = sse_events(client.post("/api/chat", json=body).text)
     answer = "".join(d["text"] for k, d in events if k == "token")
-    ends = [d for k, d in events if k == "tool_end" and d["name"] == "ejecutar_python"]
+    ends = [d for k, d in events if k == "tool_end" and d.get("files")]
     assert ends, events
     files = [f for d in ends for f in d.get("files", [])]
     images = [f for f in files if f["mime"] == "image/png"]
@@ -135,7 +136,7 @@ def test_word_report_then_change_request(sandbox_real):
             for f in d.get("files", [])
             if f.get("tipo") == "documento"
         ]
-        tools = [d["name"] for k, d in events if k == "tool_start"]
+        tools = tool_names(events)
         return tid, docs, tools
 
     def word_text(file_id):

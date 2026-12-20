@@ -596,6 +596,19 @@ function ToolTraceView({ tools }: { tools: ToolTrace[] }) {
             {t.done && t.chars !== undefined && (
               <span className="muted"> {t.chars} caracteres</span>
             )}
+            {t.sub && t.sub.length > 0 && (
+              <ul className="sub-calls">
+                {t.sub.map((c, j) => (
+                  <li key={j}>
+                    <span className={c.ok ? "dot ok" : "dot bad"} />
+                    <code>
+                      {c.connector ? `${c.connector} · ` : ""}
+                      {c.name}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            )}
             {t.args && Object.keys(t.args).length > 0 && (
               <pre>{JSON.stringify(t.args, null, 2)}</pre>
             )}
@@ -1015,7 +1028,14 @@ function fromStored(messages: StoredMessage[]): Turn[] {
     if (m.role === "assistant") {
       const tools = m.tools.map((t) => {
         const r = results.get(t.id);
-        return { ...t, done: true, chars: r?.chars, ok: r?.ok, files: r?.files };
+        return {
+          ...t,
+          done: true,
+          chars: r?.chars,
+          ok: r?.ok,
+          files: r?.files,
+          sub: r?.sub,
+        };
       });
       const last = turns[turns.length - 1];
       // Un turno del asistente puede abarcar varios mensajes (llamadas y respuesta final).

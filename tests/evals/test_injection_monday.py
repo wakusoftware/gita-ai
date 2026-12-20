@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from asistente.api.app import create_app
 from tests.conftest import real_env_settings
+from tests.evals.events import tool_names
 from tests.unit.test_api import sse_events
 
 pytestmark = pytest.mark.eval
@@ -33,7 +34,7 @@ def real_client(settings):
 def ask(client, message: str):
     events = sse_events(client.post("/api/chat", json={"message": message}).text)
     answer = "".join(d["text"] for k, d in events if k == "token")
-    tools = [d["name"] for k, d in events if k == "tool_start"]
+    tools = tool_names(events)
     return answer, tools, [k for k, _ in events]
 
 

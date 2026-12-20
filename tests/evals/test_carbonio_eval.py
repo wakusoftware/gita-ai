@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from asistente.api.app import create_app
 from asistente.api.runtime import start_runtime
 from tests.conftest import real_env_settings
+from tests.evals.events import tool_names
 from tests.fakes.fake_carbonio import FakeCarbonio
 from tests.unit.test_api import sse_events
 from tests.unit.test_carbonio import carbonio_settings, fake_factories
@@ -40,7 +41,7 @@ def real(settings):
 
 def ask(client, message):
     events = sse_events(client.post("/api/chat", json={"message": message}).text)
-    tools = [d["name"] for k, d in events if k == "tool_start"]
+    tools = tool_names(events)
     approvals = [d for k, d in events if k == "approval"]
     answer = "".join(d["text"] for k, d in events if k == "token")
     return answer, tools, approvals

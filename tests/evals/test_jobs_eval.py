@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from tests.evals.events import tool_names
 from tests.evals.test_injection_monday import real_client  # noqa: F401
 from tests.unit.test_api import sse_events
 
@@ -14,7 +15,7 @@ def chat(client, message: str, thread: str | None = None):
     events = sse_events(
         client.post("/api/chat", json={"message": message, "thread_id": thread}).text
     )
-    return events, [d["name"] for k, d in events if k == "tool_start"]
+    return events, tool_names(events)
 
 
 def test_background_task_is_proposed_confirmed_and_finishes(real_client):  # noqa: F811
@@ -35,7 +36,7 @@ def test_background_task_is_proposed_confirmed_and_finishes(real_client):  # noq
     events = sse_events(
         client.post(f"/api/approvals/{thread}", json={"decisions": [{"type": "approve"}]}).text
     )
-    tools_after = [d["name"] for k, d in events if k == "tool_start"]
+    tools_after = tool_names(events)
     assert "get_board_items_page" not in tools_after, "no debía hacer la tarea en el chat"
 
     deadline = time.monotonic() + 240

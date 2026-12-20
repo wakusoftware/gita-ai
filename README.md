@@ -159,6 +159,17 @@ El asistente puede ejecutar Python para calcular, ajustar modelos y graficar ("h
 - **Avisos:** te avisa en la página y con una notificación de macOS al terminar, al fallar o al pedir aprobación.
 - **Límites:** en `config/jobs.yaml` (plazo, pasos, presupuesto de tokens, concurrentes). Al alcanzar uno, la tarea entrega lo que tiene y dice qué quedó pendiente.
 
+## Supervisor multi-agente (en evaluación)
+
+Con `AGENT_MODE=supervisor` en `.env` (y `uv run asistente up`), un supervisor reparte la consulta entre especialistas de solo lectura que trabajan en paralelo:
+
+- **Agenda y reuniones:** agenda combinada y Plaud.
+- **Proyectos:** Monday.
+- **Comunicaciones:** correo de Carbonio y tars.
+- **Analista:** búsqueda documental y sandbox.
+
+Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen en el supervisor, igual que con el agente único. En "Fuentes consultadas" se ve qué consultó cada especialista. Por omisión queda `single`: el supervisor solo se adopta si las evaluaciones no empeoran en precisión ni en latencia (spec 7.5).
+
 ## Documentos (Word, PDF, Markdown y texto)
 
 - **Cómo pedirlos:** "hazme un informe en Word de…", "pásame esa minuta a PDF", "dámelo en Markdown". El archivo aparece en el chat con vista previa (Word y PDF) y botón de descarga.
