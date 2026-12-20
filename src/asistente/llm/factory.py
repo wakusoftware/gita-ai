@@ -88,6 +88,9 @@ def build_chat_model(settings: Settings, tier: Tier = "main") -> ModelProfile:
             # Con OpenAI: Responses API (requerida para herramientas con razonamiento).
             # Con URL propia: Chat Completions estándar, lo que ofrece cualquier servidor (4.2.6).
             use_responses_api=not settings.llm_base_url,
+            # Con la VPN, el DNS de Docker tiene cortes breves: más reintentos con espera
+            # (0,5 s a 8 s, unos 25 s en total) antes de dar el turno por fallido.
+            max_retries=6,
         )
 
     return ModelProfile(model=model, provider=provider, name=name, zone=settings.llm_zone)

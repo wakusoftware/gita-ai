@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiosqlite==0.22.1",
+    "croniter>=8.0.0",
     "cryptography==51.0.1",
     "es-core-news-md",
     "fastapi==0.168.3",

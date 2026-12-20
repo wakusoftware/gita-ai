@@ -31,6 +31,7 @@ class Turn:
     done: bool = False
     finished_at: float | None = None
     task: asyncio.Task | None = None
+    exception: BaseException | None = None  # el error, si el turno falló
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def push(self, event: ServerSentEvent) -> None:
@@ -87,7 +88,8 @@ class TurnRegistry:
                     turn.push(event)
             except asyncio.CancelledError:
                 turn.push(ServerSentEvent(event="stopped", data={}))
-            except Exception:  # noqa: BLE001 - el error se informa al usuario
+            except Exception as exc:  # noqa: BLE001 - el error se informa al usuario
+                turn.exception = exc
                 log.exception("Fallo en el turno del hilo %s", thread_id)
                 turn.push(ServerSentEvent(event="error", data={"message": error_message}))
             finally:

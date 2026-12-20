@@ -23,12 +23,16 @@ from asistente.api.runtime import Runtime, start_runtime
 from asistente.api.turns import Turn, TurnRegistry
 from asistente.audit.store import AuditRow, args_summary
 from asistente.audit.store import now as audit_now
+from asistente.jobs.runner import JobRunner
+from asistente.jobs.store import CANCELADA, FALLIDA
+from asistente.jobs.store import parse as parse_iso
 from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
 
 RuntimeFactory = Callable[[Settings], Awaitable[Runtime]]
+JOBS_WAIT_S = 25
 TOKEN_PLACEHOLDER = "__SESSION_TOKEN__"
 MAX_MESSAGE_CHARS = 8_000
 
@@ -91,9 +95,22 @@ def create_app(
             app.state.runtime = await factory(settings, progress=progress)
         else:
             app.state.runtime = await factory(settings)
+        rt = app.state.runtime
+        if rt.jobs is not None:
+            app.state.jobs = JobRunner(
+                rt,
+                rt.jobs,
+                rt.job_config,
+                turns,
+                lambda hilo, turn_input, extra: _stream_turn(rt, hilo, turn_input, extra),
+                lambda hilo: _pending(rt, hilo),
+            )
+            app.state.jobs.start()
         boot.update(listo=True, paso="Listo")
 
     async def close_runtime(app: FastAPI) -> None:
+        if app.state.jobs is not None:
+            await app.state.jobs.stop()
         await turns.aclose()
         if app.state.runtime is not None:
             await app.state.runtime.aclose()
@@ -114,6 +131,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.runtime = None
+        app.state.jobs = None
         if not background_start:
             await open_runtime(app)
             try:
@@ -227,7 +245,7 @@ def create_app(
         pending = []
         for thread in await rt.threads.list():
             approval = await _pending(rt, thread.id)
-            if approval:
+            if approval and not await _closed_job(rt, thread.id):
                 pending.append({"thread_id": thread.id, "title": thread.title, **approval})
         return pending
 
@@ -237,7 +255,7 @@ def create_app(
     ) -> StreamingResponse:
         # Se valida antes de abrir el flujo: así un rechazo responde 400/404/409 de verdad.
         approval = await _pending(rt, thread_id)
-        if not approval:
+        if not approval or await _closed_job(rt, thread_id):
             raise HTTPException(status_code=404, detail="No hay aprobación pendiente.")
         actions = approval["actions"]
         if len(body.decisions) != len(actions):
@@ -270,14 +288,53 @@ def create_app(
         if turns.running(thread_id):
             raise HTTPException(status_code=409, detail="El asistente sigue trabajando.")
         state = await rt.agent.aget_state(_config(thread_id))
-        turn = turns.start(
-            thread_id,
-            len(state.values.get("messages", [])),
-            None,
-            lambda: _stream_turn(rt, thread_id, resume),
-            "El asistente falló al continuar.",
-        )
+        base = len(state.values.get("messages", []))
+        runner: JobRunner | None = app.state.jobs
+        job_run = await runner.resumed_after_approval(thread_id) if runner else None
+        if job_run is not None:
+            # Tarea en segundo plano: sigue con sus límites y su seguimiento.
+            produce = runner.limited(job_run, parse_iso(job_run["vence"]), resume)
+            turn = turns.start(thread_id, base, None, produce, "La tarea falló.")
+            runner.watch(job_run, turn)
+        else:
+            turn = turns.start(
+                thread_id,
+                base,
+                None,
+                lambda: _stream_turn(rt, thread_id, resume),
+                "El asistente falló al continuar.",
+            )
         return StreamingResponse(_follow(turn), media_type="text/event-stream")
+
+    # --- tareas en segundo plano (7.7) -----------------------------------------------
+
+    @app.get("/api/jobs", dependencies=auth)
+    async def list_jobs(rt: Runtime = Depends(runtime), since: int | None = None) -> dict[str, Any]:
+        """Con `since`, responde cuando algo cambia (o a los 25 s): sondeo largo."""
+        if rt.jobs is None:
+            return {"ejecuciones": [], "programadas": [], "version": 0}
+        if since is not None:
+            await rt.jobs.wait_change(since, JOBS_WAIT_S)
+        return {
+            "ejecuciones": await rt.jobs.runs(limit=50),
+            "programadas": await rt.jobs.scheduled(),
+            "version": rt.jobs.version,
+        }
+
+    @app.post("/api/jobs/{run_id}/cancel", dependencies=auth)
+    async def cancel_job(run_id: str, rt: Runtime = Depends(runtime)) -> dict[str, bool]:
+        runner: JobRunner | None = app.state.jobs
+        ok = bool(runner and await runner.cancel(run_id))
+        if ok:
+            await _audit_job(rt, "cancelar_tarea", run_id)
+        return {"ok": ok}
+
+    @app.post("/api/jobs/schedules/{job_id}/cancel", dependencies=auth)
+    async def cancel_schedule(job_id: str, rt: Runtime = Depends(runtime)) -> dict[str, bool]:
+        ok = bool(rt.jobs and await rt.jobs.deactivate(job_id))
+        if ok:
+            await _audit_job(rt, "desactivar_tarea_recurrente", job_id)
+        return {"ok": ok}
 
     @app.get("/api/audit", dependencies=auth)
     async def audit_log(
@@ -401,8 +458,11 @@ def _config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> AsyncIterator:
-    stream = rt.agent.astream(turn, _config(thread_id), stream_mode=["messages", "updates"])
+async def _stream_turn(
+    rt: Runtime, thread_id: str, turn: dict | Command | None, extra: dict | None = None
+) -> AsyncIterator:
+    config = {**_config(thread_id), **(extra or {})}
+    stream = rt.agent.astream(turn, config, stream_mode=["messages", "updates"])
     # El texto del modelo llega seudonimizado (11.2): se restaura antes de mostrarlo.
     restore = StreamRehydrator(rt.privacy.vault(thread_id))
     async for mode, data in stream:
@@ -431,6 +491,28 @@ async def _stream_turn(rt: Runtime, thread_id: str, turn: dict | Command) -> Asy
         # Turno terminado: propuesta de recuerdos en segundo plano (no agrega espera).
         state = await rt.agent.aget_state(_config(thread_id))
         rt.extractor.schedule(thread_id, list(state.values.get("messages", [])))
+
+
+async def _closed_job(rt: Runtime, thread_id: str) -> bool:
+    """Una tarea cancelada o fallida no ofrece su aprobación pendiente."""
+    if rt.jobs is None:
+        return False
+    run = await rt.jobs.run_by_thread(thread_id)
+    return bool(run and run["estado"] in (CANCELADA, FALLIDA))
+
+
+async def _audit_job(rt: Runtime, action: str, target: str) -> None:
+    await rt.audit.add(
+        AuditRow(
+            ts=audit_now(),
+            thread_id=None,
+            connector=None,
+            tool=action,
+            args=target,
+            kind="decision",
+            status="ok",
+        )
+    )
 
 
 async def _pending(rt: Runtime, thread_id: str) -> dict | None:

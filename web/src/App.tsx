@@ -20,6 +20,7 @@ import {
   type ChatEvent,
   type Decision,
   type GeneratedFile,
+  type JobRun,
   type PendingApproval,
   type PrivacyStatus,
   type SandboxStatus,
@@ -29,6 +30,7 @@ import {
   type ToolTrace,
 } from "./api";
 import { MemoryPanel } from "./Memory";
+import { STATE_LABELS, TasksPanel, useJobs, type TaskNotice } from "./Tasks";
 
 type Turn =
   | { role: "user"; text: string }
@@ -52,7 +54,8 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [viewer, setViewer] = useState<GeneratedFile | null>(null);
-  const [showMemory, setShowMemory] = useState(false);
+  const [view, setView] = useState<"chat" | "memoria" | "tareas">("chat");
+  const [notices, setNotices] = useState<(TaskNotice & { key: number })[]>([]);
   const [memoryPending, setMemoryPending] = useState(0);
 
   const refreshMemoryCount = useCallback(async () => {
@@ -118,7 +121,7 @@ export default function App() {
   const openThread = async (id: string) => {
     const t = await fetchThread(id);
     detach();
-    setShowMemory(false);
+    setView("chat");
     setThreadId(id);
     const restored = fromStored(t.messages);
     if (t.running) {
@@ -162,7 +165,7 @@ export default function App() {
     } catch {
       /* sin almacenamiento */
     }
-    setShowMemory(false);
+    setView("chat");
     setThreadId(null);
     setTurns([]);
   };
@@ -269,6 +272,43 @@ export default function App() {
   };
 
   // Una versión corregida en el mismo turno reemplaza a la anterior: se muestra solo la última.
+  // Avisos de tareas: en la página y, si hay permiso, como notificación de macOS.
+  const notify = useCallback((n: TaskNotice) => {
+    const key = Date.now() + Math.random();
+    setNotices((prev) => [...prev, { ...n, key }]);
+    window.setTimeout(
+      () => setNotices((prev) => prev.filter((x) => x.key !== key)),
+      10000,
+    );
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const note = new Notification(n.text, {
+        body: n.run.titulo,
+        tag: n.run.id,
+      });
+      note.onclick = () => {
+        window.focus();
+        void openThreadRef.current(n.run.hilo);
+      };
+    }
+    refreshThreads();
+  }, []);
+  const tasks = useJobs(notify);
+  const currentRun = tasks.jobs.ejecuciones.find((r) => r.hilo === threadId);
+  // Cuando cambia una tarea, la lista de conversaciones también (punto de "trabajando").
+  useEffect(() => {
+    refreshThreads();
+  }, [tasks.jobs, refreshThreads]);
+  // Al volver a la pestaña, la lista y las aprobaciones, al día.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshThreads();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshThreads]);
+  const openThreadRef = useRef(openThread);
+  openThreadRef.current = openThread;
+
   const replaced = useMemo(() => {
     const last = new Map<string, string>();
     const all: GeneratedFile[] = [];
@@ -312,8 +352,20 @@ export default function App() {
           Nueva conversación
         </button>
         <button
-          className={showMemory ? "nav-item active" : "nav-item"}
-          onClick={() => setShowMemory((v) => !v)}
+          className={view === "tareas" ? "nav-item active" : "nav-item"}
+          onClick={() => setView((v) => (v === "tareas" ? "chat" : "tareas"))}
+        >
+          <Icon d={ICONS.tasks} />
+          Tareas
+          {tasks.waiting > 0 ? (
+            <span className="badge">{tasks.waiting} por aprobar</span>
+          ) : (
+            tasks.active > 0 && <span className="badge calm">{tasks.active} en curso</span>
+          )}
+        </button>
+        <button
+          className={view === "memoria" ? "nav-item active" : "nav-item"}
+          onClick={() => setView((v) => (v === "memoria" ? "chat" : "memoria"))}
         >
           <Icon d={ICONS.memory} />
           Memoria
@@ -354,7 +406,7 @@ export default function App() {
         <StatusPanel status={status} error={loadError} />
       </aside>
 
-      {showMemory ? (
+      {view === "memoria" ? (
         <main className="chat">
           <div className="topbar">
             <span className="title">Memoria</span>
@@ -362,6 +414,21 @@ export default function App() {
           <div className="memory">
             <div className="column">
               <MemoryPanel onChange={refreshMemoryCount} />
+            </div>
+          </div>
+        </main>
+      ) : view === "tareas" ? (
+        <main className="chat">
+          <div className="topbar">
+            <span className="title">Tareas</span>
+          </div>
+          <div className="memory">
+            <div className="column">
+              <TasksPanel
+                jobs={tasks.jobs}
+                refresh={tasks.refresh}
+                onOpen={(id) => void openThread(id)}
+              />
             </div>
           </div>
         </main>
@@ -386,9 +453,7 @@ export default function App() {
               )}
               {turns.map((t, i) =>
                 t.role === "user" ? (
-                  <div key={i} className="msg user">
-                    {t.text}
-                  </div>
+                  <UserMessage key={i} text={t.text} run={currentRun} />
                 ) : (
                   <div key={i} className="msg assistant">
                     {t.tools.length > 0 && <ToolTraceView tools={t.tools} />}
@@ -475,6 +540,23 @@ export default function App() {
             </div>
           </div>
         </main>
+      )}
+      {notices.length > 0 && (
+        <div className="toasts">
+          {notices.map((n) => (
+            <button
+              key={n.key}
+              className={`toast ${n.run.estado}`}
+              onClick={() => {
+                setNotices((prev) => prev.filter((x) => x.key !== n.key));
+                void openThread(n.run.hilo);
+              }}
+            >
+              <strong>{n.text}</strong>
+              <span>{n.run.titulo}</span>
+            </button>
+          ))}
+        </div>
       )}
       {viewer && (
         <DocumentViewer
@@ -886,6 +968,43 @@ function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// Los mensajes internos de las tareas en segundo plano se muestran compactos: la instrucción
+// completa queda plegada y el aviso de límite, como una nota.
+const TASK_RE = /^\[Tarea en segundo plano: «([^»]*)»\]\n([\s\S]*?)\n\n\(Trabajas sin el usuario delante[\s\S]*$/;
+const LIMIT_RE = /^\[Sistema\] La tarea se detuvo: ([^.]*)\./;
+
+function UserMessage({ text, run }: { text: string; run?: JobRun }) {
+  const task = TASK_RE.exec(text);
+  if (task) {
+    const estado = run?.estado; // sin dato (tarea antigua): sin estado
+    return (
+      <div className={`task-brief ${estado ?? ""}`}>
+        <div className="task-brief-head">
+          <Icon d={estado === "terminada" ? ICONS.check : ICONS.tasks} />
+          <span>
+            Tarea en segundo plano: <strong>{task[1]}</strong>
+          </span>
+          {estado && (
+            <span className={`task-state ${estado}`}>{STATE_LABELS[estado]}</span>
+          )}
+        </div>
+        <details>
+          <summary>Ver la instrucción</summary>
+          <p>{task[2]}</p>
+        </details>
+      </div>
+    );
+  }
+  const limit = LIMIT_RE.exec(text);
+  if (limit)
+    return (
+      <div className="task-note">
+        La tarea se detuvo ({limit[1]}): entrega el resultado parcial.
+      </div>
+    );
+  return <div className="msg user">{text}</div>;
+}
+
 function fromStored(messages: StoredMessage[]): Turn[] {
   const turns: Turn[] = [];
   const results = new Map(
@@ -912,6 +1031,7 @@ function fromStored(messages: StoredMessage[]): Turn[] {
 }
 
 const ACTION_LABELS: Record<string, string> = {
+  crear_tarea: "Crear tarea en segundo plano",
   create_item: "Crear asignación",
   change_item_column_values: "Actualizar asignación",
   create_update: "Comentar en asignación",
@@ -954,11 +1074,19 @@ function ApprovalCard({
 
   if (resolved) return <div className="approval resolved">{resolved}</div>;
 
-  const approve = () =>
+  const approve = () => {
+    // Al confirmar una tarea en segundo plano se piden (una vez) los avisos de macOS.
+    if (
+      approval.actions.some((a) => a.name === "crear_tarea") &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "default"
+    )
+      void Notification.requestPermission();
     onDecide(
       approval.actions.map(() => ({ type: "approve" })),
       "✓ Aprobado",
     );
+  };
   const reject = () =>
     onDecide(
       approval.actions.map(() => ({
@@ -1096,9 +1224,11 @@ function ActionPreview({ action }: { action: ApprovalAction }) {
         </div>
       ))}
       <dl>
-        {Object.entries(rest).map(([k, v]) => (
-          <Field key={k} name={k} value={v} />
-        ))}
+        {Object.entries(rest)
+          .filter(([k]) => !(k === "recurrencia" && rest.recurrencia_texto))
+          .map(([k, v]) => (
+            <Field key={k} name={FIELD_LABELS[k] ?? k} value={v} />
+          ))}
         {columns &&
           Object.entries(columns).map(([k, v]) => (
             <Field key={k} name={`columna ${k}`} value={v} />
@@ -1117,6 +1247,13 @@ function ActionPreview({ action }: { action: ApprovalAction }) {
   );
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  titulo: "título",
+  instruccion: "instrucción",
+  plazo_horas: "plazo (horas)",
+  recurrencia_texto: "se repite",
+};
+
 function Field({ name, value }: { name: string; value: unknown }) {
   return (
     <>
@@ -1128,6 +1265,7 @@ function Field({ name, value }: { name: string; value: unknown }) {
 
 const ICONS = {
   plus: "M12 5v14M5 12h14",
+  tasks: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
   memory:
     "M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10.3a3 3 0 0 0 1 4.9A3 3 0 0 0 9 19a3 3 0 0 0 3-1.5V5.5A3 3 0 0 0 9 4zM15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 2.8 3 3 0 0 1-1 4.9A3 3 0 0 1 15 19a3 3 0 0 1-3-1.5",
   alert:

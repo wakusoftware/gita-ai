@@ -1,0 +1,6 @@
+# Tareas de larga duración (spec 7.7).
+plazo_horas: 24           # máximo de cada ejecución
+max_pasos: 300            # pasos del grafo (modelo y herramientas) por ejecución
+presupuesto_tokens: 3000000
+concurrentes: 2           # ejecuciones a la vez; el resto espera en cola
+revisar_cada_s: 20        # cada cuánto revisa el programador (recurrentes, reinicios)

@@ -16,6 +16,8 @@ from asistente.db import open_database
 from asistente.documents.style import Style
 from asistente.documents.tools import build_document_tools, build_read_tool, build_save_tool
 from asistente.generated import FileStore
+from asistente.jobs.store import JobConfig, JobStore
+from asistente.jobs.tools import build_job_tool
 from asistente.knowledge.index import KnowledgeIndex
 from asistente.knowledge.indexer import KnowledgeIndexer
 from asistente.knowledge.indexer import load_config as load_knowledge_config
@@ -62,6 +64,8 @@ class Runtime:
     meetings: MeetingStore | None = None
     sandbox: SandboxClient | None = None
     files: FileStore | None = None
+    jobs: JobStore | None = None
+    job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
         if self.indexer is not None:
@@ -99,6 +103,9 @@ async def start_runtime(
         audit = AuditStore(storage.db)
         await audit.setup()
         await migrate_from_sqlite_once(settings, storage)
+        jobs = JobStore(storage.db, settings.timezone)
+        await jobs.setup()
+        job_config = JobConfig.load(settings.config_dir)
 
         step("Conectando con Monday, la agenda, Carbonio y Plaud")
         connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS, native_factories)
@@ -156,6 +163,9 @@ async def start_runtime(
             files, sandbox, lambda: Style.load(settings.config_dir), settings.timezone, owner
         )
         tools.append(build_read_tool(files))
+        # Tareas en segundo plano (7.7): el asistente las propone; la aprobación las confirma.
+        tools.append(build_job_tool(jobs, job_config))
+        approvals = approvals + ["crear_tarea"]
         carbonio = connectors.natives.get("carbonio")
         if carbonio is not None:
             tools.append(build_save_tool(files, carbonio.files))
@@ -194,6 +204,8 @@ async def start_runtime(
         meetings=meetings,
         sandbox=sandbox,
         files=files,
+        jobs=jobs,
+        job_config=job_config,
     )
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()

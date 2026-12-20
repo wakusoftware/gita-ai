@@ -297,3 +297,40 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
   word-break: break-word; }
 .startup button { margin-top: 12px; padding: 8px 18px; border-radius: 8px; border: 1px solid #555;
   background: transparent; color: var(--text); cursor: pointer; }
+
+/* --- tareas en segundo plano --- */
+.badge.calm { background: rgba(255, 255, 255, 0.08); color: var(--muted); }
+.task-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.task-state { font-size: 0.78em; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.07); color: var(--muted); }
+.task-state.en_curso, .task-state.en_cola { color: #e7a27f; background: rgba(217, 119, 87, 0.14); }
+.task-state.esperando_aprobacion { color: var(--warn); background: rgba(214, 162, 67, 0.16); }
+.task-state.terminada { color: #7fb685; background: rgba(127, 182, 133, 0.14); }
+.task-state.fallida { color: var(--bad); background: rgba(229, 103, 94, 0.14); }
+.memory-row.task.esperando_aprobacion { border-color: rgba(214, 162, 67, 0.55); }
+.task-result { margin-top: 8px; font-size: 0.9em; color: var(--text); white-space: pre-wrap;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column;
+  gap: 10px; z-index: 60; max-width: min(360px, calc(100vw - 32px)); }
+.toast { display: flex; flex-direction: column; gap: 3px; text-align: left; cursor: pointer;
+  padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border, #3a3a38);
+  background: var(--panel-2); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.toast span { color: var(--muted); font-size: 0.9em; }
+.toast.terminada { border-left: 3px solid #7fb685; }
+.toast.fallida { border-left: 3px solid var(--bad); }
+.toast.esperando_aprobacion { border-left: 3px solid var(--warn); }
+.task-brief { margin: 8px 0 18px; padding: 12px 16px; border-radius: 12px;
+  border: 1px solid rgba(217, 119, 87, 0.35); background: rgba(217, 119, 87, 0.06); }
+.task-brief-head { display: flex; align-items: center; gap: 8px; }
+.task-brief-head svg { width: 16px; height: 16px; color: #d97757; flex: none; }
+.task-brief details { margin-top: 6px; font-size: 0.9em; color: var(--muted); }
+.task-brief summary { cursor: pointer; }
+.task-brief p { white-space: pre-wrap; margin: 8px 0 0; line-height: 1.5; }
+.task-note { margin: 8px 0; font-size: 0.85em; color: var(--muted); font-style: italic; }
+.task-brief .task-state { margin-left: auto; }
+.task-brief.terminada { border-color: rgba(127, 182, 133, 0.35); background: rgba(127, 182, 133, 0.05); }
+.task-brief.terminada .task-brief-head svg { color: #7fb685; }
+.task-brief.fallida, .task-brief.cancelada { border-color: rgba(255, 255, 255, 0.12); background: transparent; }
+.task-brief.fallida .task-brief-head svg, .task-brief.cancelada .task-brief-head svg { color: var(--muted); }
+.task-brief.esperando_aprobacion { border-color: rgba(214, 162, 67, 0.5); }
+.task-brief.en_curso .task-brief-head svg { animation: working-pulse 1.2s ease-in-out infinite; }

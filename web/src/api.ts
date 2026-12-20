@@ -353,3 +353,54 @@ export const fetchKnowledge = () =>
   );
 export const reindexKnowledge = () =>
   send<{ ok: boolean }>("POST", "/api/knowledge/reindex");
+
+// --- tareas en segundo plano (7.7) ------------------------------------------------------
+
+export type JobRun = {
+  id: string;
+  tarea_id: string;
+  hilo: string;
+  estado:
+    | "en_cola"
+    | "en_curso"
+    | "esperando_aprobacion"
+    | "terminada"
+    | "fallida"
+    | "cancelada";
+  creado: string;
+  inicio: string | null;
+  fin: string | null;
+  vence: string | null;
+  pasos: number;
+  tokens: number;
+  resultado: string | null;
+  error: string | null;
+  titulo: string;
+  recurrencia: string | null;
+};
+
+export type Schedule = {
+  id: string;
+  titulo: string;
+  recurrencia: string;
+  recurrencia_texto: string | null;
+  proxima: string | null;
+};
+
+export type Jobs = {
+  ejecuciones: JobRun[];
+  programadas: Schedule[];
+  version?: number;
+};
+
+// Con `since`, el servidor responde cuando algo cambia (sondeo largo): no depende de
+// temporizadores, que Chrome congela en las pestañas de fondo.
+export const fetchJobs = (since?: number) =>
+  get<Jobs>(since === undefined ? "/api/jobs" : `/api/jobs?since=${since}`);
+export const cancelJob = (id: string) =>
+  send<{ ok: boolean }>("POST", `/api/jobs/${encodeURIComponent(id)}/cancel`);
+export const cancelSchedule = (id: string) =>
+  send<{ ok: boolean }>(
+    "POST",
+    `/api/jobs/schedules/${encodeURIComponent(id)}/cancel`,
+  );

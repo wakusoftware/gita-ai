@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox y gráficos) cerrada; entrega 2 (documentos Word, PDF, Markdown y texto) en revisión. Siguen tareas largas y supervisor multi-agente.
+> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox y gráficos) cerrada; entregas 1 y 2 (sandbox, gráficos y documentos) cerradas; entrega 3 (tareas en segundo plano de hasta 24 h) en revisión. Sigue el supervisor multi-agente.
 
 ## Requisitos
 
@@ -149,6 +149,15 @@ El asistente puede ejecutar Python para calcular, ajustar modelos y graficar ("h
     sh -c "pip install -q -r /r.in >/dev/null && pip freeze" > sandbox/requirements.lock
   uv run asistente up
   ```
+
+## Tareas en segundo plano
+
+- **Cómo se crean:** ante un pedido largo ("revisa todos los proyectos y prepárame un informe") el asistente propone hacerlo en segundo plano. Tú lo confirmas en la tarjeta de aprobación. También puedes pedirlo directamente: "hazlo en segundo plano", "cada lunes a las 8 revisa Asignaciones".
+- **Cómo corren:** cada tarea trabaja en su propia conversación ("Tarea: …"), hasta 24 h. Sigue aunque cierres la página o se reinicie el contenedor, y se retoma donde iba.
+- **Escrituras:** si necesita escribir algo, se detiene y espera tu aprobación.
+- **Panel Tareas:** muestra las tareas en marcha, las recurrentes y las terminadas. Desde ahí puedes cancelar una ejecución o desactivar una recurrente.
+- **Avisos:** te avisa en la página y con una notificación de macOS al terminar, al fallar o al pedir aprobación.
+- **Límites:** en `config/jobs.yaml` (plazo, pasos, presupuesto de tokens, concurrentes). Al alcanzar uno, la tarea entrega lo que tiene y dice qué quedó pendiente.
 
 ## Documentos (Word, PDF, Markdown y texto)
 

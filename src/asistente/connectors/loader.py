@@ -292,6 +292,16 @@ class ConnectorManager:
 
 
 NETWORK_RETRY_DELAYS_S = (2, 5, 10)
+NETWORK_ERROR_NAMES = {
+    "TransportError",
+    "NameResolutionError",
+    "MaxRetryError",
+    "APIConnectionError",
+    "APITimeoutError",
+    "OpenAIConnectionError",
+    "ConnectError",
+    "ConnectTimeout",
+}
 
 
 def is_network_error(exc: BaseException) -> bool:
@@ -305,8 +315,8 @@ def is_network_error(exc: BaseException) -> bool:
         seen.add(id(e))
         if isinstance(e, ConnectionError | socket.gaierror | httpx.TransportError):
             return True
-        if type(e).__name__ in {"TransportError", "NameResolutionError", "MaxRetryError"}:
-            return True  # google.auth y urllib3, sin importarlos aquí
+        if type(e).__name__ in NETWORK_ERROR_NAMES:
+            return True  # google.auth, urllib3, openai (con su httpx propio), sin importarlos
         if isinstance(e, BaseExceptionGroup):
             stack.extend(e.exceptions)
         stack.extend([e.__cause__, e.__context__])

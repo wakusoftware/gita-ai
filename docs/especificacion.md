@@ -542,6 +542,26 @@ Para pedidos que no caben en una respuesta: "investiga el estado de todos los pr
 - Tareas recurrentes ("cada lunes a las 8") con el programador, igual que el briefing.
 - El *Persistent Reasoning* de OpenAI (beta, solo GPT-6.3 Astra) puede usarse como opción por tarea para investigación pesada, pero no es la base: no funciona con modelo local ni con nuestra barrera de herramientas.
 
+**Decisiones del dueño (2026-12-20):**
+- **Arranque:** el asistente **propone** la tarea ante un pedido largo y la crea con `crear_tarea`, que pasa por la tarjeta de aprobación: esa tarjeta es la confirmación. Si el usuario la pide directamente ("hazlo en segundo plano"), el asistente la propone sin preguntar antes, pero igual pasa por la tarjeta.
+- **Recurrentes ahora** (el briefing de H8 reutiliza el programador).
+- **Avisos** en la interfaz y como notificación de macOS a través de Chrome; el permiso se pide al confirmar la primera tarea.
+
+**Implementación (H6, entrega 3):**
+- **Código** en `src/asistente/jobs/`:
+  - `store.py`: tablas `tareas` (definición: título, instrucción autocontenida, cron opcional en la hora local, plazo, próxima ejecución) y `tarea_ejecuciones` (hilo, estado, inicio, fin, vencimiento, pasos, tokens, resultado, error);
+  - `runner.py`: el ejecutor;
+  - `tools.py`: la herramienta `crear_tarea`.
+- **Configuración** en `config/jobs.yaml`: plazo 24 h, máximo de pasos, presupuesto de tokens, concurrentes (2) y cada cuánto se revisa.
+- **Ejecución.** Cada ejecución es un turno del mismo registro de turnos que usa el chat (en segundo plano), sobre su propia conversación "Tarea: …".
+  - Los límites se aplican al turno: plazo con `asyncio.timeout`, pasos con `recursion_limit`, tokens con el contador de uso de LangChain.
+  - Al alcanzar uno, se cierran las llamadas a herramientas pendientes y se pide al modelo, sin herramientas, el resultado parcial y lo que quedó pendiente.
+  - La tarea recibe un aviso de que trabaja sin el usuario delante: no pregunta, decide y anota lo que asume.
+  - Una tarea no puede crear otras.
+- **Reinicios.** El programador revisa cada 20 s. Lo que estaba en curso al reiniciarse se retoma desde el último checkpoint de LangGraph, sin repetir pasos ya hechos. Lo que esperaba aprobación sigue esperando hasta su vencimiento, y al vencer queda fallida.
+- **Estados:** en cola, en curso, esperando aprobación, terminada, fallida, cancelada. Una tarea cancelada o fallida ya no ofrece su aprobación pendiente.
+- **Interfaz:** panel **Tareas** con las que están en marcha (cancelar), las recurrentes (próxima ejecución, desactivar) y las recientes (resultado, abrir la conversación). Muestra un contador en el menú y avisos al terminar, fallar o pedir aprobación.
+
 ### 7.8 Sandbox de código (D16)
 
 El subagente analista puede escribir y ejecutar código (Python) para calcular, cruzar datos y generar gráficos, tablas o documentos.
@@ -776,7 +796,7 @@ API del backend (mínima):
 | `GET /api/audit` | Consulta del registro |
 | `GET /api/approvals` | Aprobaciones pendientes |
 | `POST /api/voice/session` | Credencial efímera para GPT-Live (8.1) |
-| `GET/POST /api/jobs`, `POST /api/jobs/{id}/cancel` | Tareas de larga duración (7.7) |
+| `GET /api/jobs`, `POST /api/jobs/{id}/cancel`, `POST /api/jobs/schedules/{id}/cancel` | Tareas de larga duración (7.7): ejecuciones y recurrentes; cancelar una ejecución o desactivar una recurrente. Se crean desde el chat con `crear_tarea` (con aprobación) |
 | `GET/DELETE /api/memory` | Ver y borrar recuerdos (7.6) |
 | `GET /api/files/{id}`, `GET /api/files/{id}/preview` | Descargar un documento generado y su vista previa (7.10) |
 
