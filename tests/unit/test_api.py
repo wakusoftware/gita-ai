@@ -102,3 +102,21 @@ def test_chat_streams_tool_trace_and_answer(client):
 
 def test_unknown_thread_is_404(client):
     assert client.get("/api/threads/nope").status_code == 404
+
+
+def test_generated_files_need_session_and_download_safely(client):
+    rt = client.app.state.runtime
+    png = rt.files.save("grafico-1.png", b"\x89PNG", "sandbox", None)
+    xlsx = rt.files.save("tabla.xlsx", b"PK", "sandbox", None)
+    r = client.get(f"/api/files/{png.id}")
+    assert r.status_code == 200 and r.content == b"\x89PNG"
+    assert r.headers["content-type"] == "image/png"
+    assert r.headers["content-disposition"].startswith("inline")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    r = client.get(f"/api/files/{xlsx.id}")
+    assert r.headers["content-disposition"].startswith("attachment")
+    assert client.get("/api/files/no-existe").status_code == 404
+    anon = client.get(f"/api/files/{png.id}", headers={"X-Session-Token": "x"})
+    assert anon.status_code == 401
+    status = client.get("/api/status").json()
+    assert status["sandbox"] == {"enabled": False}

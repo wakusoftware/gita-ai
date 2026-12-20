@@ -11,8 +11,11 @@ services:
       EMBEDDINGS_BASE_URL: http://host.docker.internal:8792
       # Postgres + pgvector (D13). La contraseña llega como Docker secret, no en la URL.
       DATABASE_URL: postgresql://asistente@db:5432/asistente
+      # Gestor del sandbox de código (7.8), solo en la red interna del compose.
+      SANDBOX_URL: http://sandbox:8080
     depends_on:
       db: { condition: service_healthy }
+      sandbox: { condition: service_started }
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -34,6 +37,33 @@ services:
       - { source: google_token_key, uid: "1000", mode: 0400 }
       - { source: privacy_llm_api_key, uid: "1000", mode: 0400 }
       - { source: postgres_password, uid: "1000", mode: 0400 }
+      - { source: sandbox_api_key, uid: "1000", mode: 0400 }
+
+  # Gestor del sandbox de código (7.8): el único servicio con acceso al motor de Docker.
+  # Crea un contenedor sin red por conversación o tarea a partir de la imagen `sandbox-image`
+  # y mantiene uno listo (reserva caliente). No publica puertos.
+  sandbox:
+    image: gita-ai/asistente:dev
+    command: ["asistente", "sandbox-manager"]
+    user: "0:0"   # el socket de Docker Desktop pertenece a root
+    environment:
+      CONFIG_DIR: /app/config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./config:/app/config:ro
+    depends_on:
+      sandbox-image: { condition: service_completed_successfully, required: false }
+    restart: unless-stopped
+    secrets:
+      - { source: sandbox_api_key, mode: 0400 }
+
+  # Solo construye la imagen de los sandboxes (`docker compose build`); no corre nada.
+  sandbox-image:
+    build: ./sandbox
+    image: gita-ai/sandbox:dev
+    command: ["true"]
+    network_mode: none
+    restart: "no"
 
   db:
     image: pgvector/pgvector:1.0.0-pg17
@@ -65,4 +95,5 @@ secrets:
   google_token_key: { environment: GOOGLE_TOKEN_KEY }
   privacy_llm_api_key: { environment: PRIVACY_LLM_API_KEY }
   postgres_password: { environment: POSTGRES_PASSWORD }
+  sandbox_api_key: { environment: SANDBOX_API_KEY }
 

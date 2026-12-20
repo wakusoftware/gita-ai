@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: H0–H4c cerrados; **H5** (Plaud + índice de reuniones enlazado a la agenda) en revisión. Siguiente: H6 (supervisor multi-agente, tareas largas y sandbox).
+> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox de código y gráficos) en revisión. Siguen documentos Word/PDF/PowerPoint, tareas largas y supervisor multi-agente.
 
 ## Requisitos
 
@@ -134,6 +134,21 @@ Los **embeddings son locales**: Qwen3-Embedding-0.6B en un segundo llama-server 
 - Los participantes que detecta Plaud pueden estar incompletos; el asistente usa los invitados del evento como referencia.
 
 **Documentos estratégicos:** pon planes, proyectos y otros documentos (pdf, docx, xlsx, md, txt) en `data/conocimiento/`. Esa carpeta no va a git y se indexa para la búsqueda semántica (H4c).
+
+## Sandbox de código (análisis y gráficos)
+
+El asistente puede ejecutar Python para calcular, ajustar modelos y graficar ("haz una regresión de…", "grafícame el avance por responsable", "pásame esto a Excel").
+
+- Lo levanta `uv run asistente up`: el servicio `sandbox` (gestor) y la imagen `gita-ai/sandbox:dev` con pandas, scikit-learn, statsmodels, xgboost, lightgbm, matplotlib, seaborn y openpyxl, entre otras (lista en `sandbox/requirements.in`).
+- Siempre hay un sandbox listo (reserva caliente). Cada conversación recibe el suyo, que conserva variables entre pasos. Se destruye a los 30 minutos sin uso y nunca pasa a otra conversación. El que espera en reserva se recrea cada 6 horas (`config/sandbox.yaml`).
+- Sin internet, sin carpetas del equipo, sin secretos, con límites de memoria, CPU y tiempo.
+- Los gráficos y archivos aparecen en el chat para ver y descargar (`data/generados/`, se borran a los 30 días). El modelo nunca ve las imágenes: solo una descripción.
+- Para agregar una biblioteca: añádela a `sandbox/requirements.in`, regenera el lock y reconstruye:
+  ```sh
+  docker run --rm -v "$PWD/sandbox/requirements.in:/r.in:ro" python:3.12-slim-trixie \
+    sh -c "pip install -q -r /r.in >/dev/null && pip freeze" > sandbox/requirements.lock
+  uv run asistente up
+  ```
 
 ## Carbonio y VPN
 

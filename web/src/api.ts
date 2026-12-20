@@ -15,7 +15,27 @@ export type ToolTrace = {
   connector?: string | null;
   chars?: number;
   ok?: boolean;
+  files?: GeneratedFile[];
   done: boolean;
+};
+
+export type GeneratedFile = {
+  id: string;
+  nombre: string;
+  mime: string;
+  bytes: number;
+  inline: boolean;
+  tipo?: "grafico" | "archivo";
+};
+
+export type SandboxStatus = {
+  enabled: boolean;
+  ok?: boolean;
+  listos?: number;
+  preparando?: number;
+  en_uso?: number;
+  reserva_objetivo?: number;
+  error?: string | null;
 };
 
 export type ConnectorStatus = {
@@ -39,6 +59,7 @@ export type Status = {
   assistant: string;
   user?: string | null;
   privacy?: PrivacyStatus;
+  sandbox?: SandboxStatus;
   storage?: {
     database: string;
     memory: { ok: boolean; detail: string } | null;
@@ -75,12 +96,28 @@ export type Decision =
 export type StoredMessage =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; tools: ToolTrace[] }
-  | { role: "tool"; id: string; name: string; chars: number; ok: boolean };
+  | {
+      role: "tool";
+      id: string;
+      name: string;
+      chars: number;
+      ok: boolean;
+      files?: GeneratedFile[];
+    };
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path, { headers: { "X-Session-Token": TOKEN } });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return r.json() as Promise<T>;
+}
+
+// Archivos generados: se piden con la cabecera de sesión y se muestran como blob local.
+export async function fetchFileBlob(id: string): Promise<string> {
+  const r = await fetch(`/api/files/${encodeURIComponent(id)}`, {
+    headers: { "X-Session-Token": TOKEN },
+  });
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  return URL.createObjectURL(await r.blob());
 }
 
 export const fetchStatus = () => get<Status>("/api/status");
@@ -99,7 +136,13 @@ export type ChatEvent =
   | { event: "tool_start"; data: ToolTrace }
   | {
       event: "tool_end";
-      data: { id: string; name: string; chars: number; ok: boolean };
+      data: {
+        id: string;
+        name: string;
+        chars: number;
+        ok: boolean;
+        files?: GeneratedFile[];
+      };
     }
   | { event: "approval"; data: Approval }
   | { event: "error"; data: { message: string } }

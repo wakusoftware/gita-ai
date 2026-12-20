@@ -13,6 +13,7 @@ from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.db import open_database
+from asistente.generated import FileStore
 from asistente.knowledge.index import KnowledgeIndex
 from asistente.knowledge.indexer import KnowledgeIndexer
 from asistente.knowledge.indexer import load_config as load_knowledge_config
@@ -31,6 +32,7 @@ from asistente.memory.tools import WRITE_TOOLS as MEMORY_WRITE_TOOLS
 from asistente.memory.tools import MemoryContext, build_memory_tools
 from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
+from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
 
 # Las herramientas `write` se exponen siempre detrás de una aprobación (7.4).
@@ -56,6 +58,8 @@ class Runtime:
     knowledge: KnowledgeIndex | None = None
     indexer: KnowledgeIndexer | None = None
     meetings: MeetingStore | None = None
+    sandbox: SandboxClient | None = None
+    files: FileStore | None = None
 
     async def aclose(self) -> None:
         if self.indexer is not None:
@@ -73,6 +77,7 @@ async def start_runtime(
     privacy_transport=None,
     embeddings_transport=None,
     monday_transport=None,
+    sandbox_transport=None,
 ) -> Runtime:
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
@@ -126,6 +131,17 @@ async def start_runtime(
             tools.append(build_knowledge_tool(knowledge))
             # Con lo ya indexado responde aunque Plaud esté caído; sin sync no cruza agenda.
             tools.append(build_meetings_tool(meetings, sync, settings.timezone))
+        files = FileStore(settings.data_dir / "generados")
+        files.purge()
+        sandbox = None
+        if settings.sandbox_url and settings.sandbox_api_key:
+            sandbox = SandboxClient(
+                settings.sandbox_url,
+                settings.sandbox_api_key.get_secret_value(),
+                sandbox_transport,
+            )
+            stack.push_async_callback(sandbox.aclose)
+            tools.append(build_sandbox_tool(sandbox, files))
         agent = build_agent(
             settings,
             main.model,
@@ -158,6 +174,8 @@ async def start_runtime(
         knowledge=knowledge,
         indexer=indexer,
         meetings=meetings,
+        sandbox=sandbox,
+        files=files,
     )
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()

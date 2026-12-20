@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # SQLite en pruebas y en la Mac; Postgres + pgvector en el contenedor (compose lo fija).
     database_url: str = "sqlite:///./data/asistente.db"
     postgres_password: SecretStr | None = None  # Docker secret generado en el Llavero
+    # Sandbox de código (7.8): gestor interno del compose; clave generada en el Llavero.
+    sandbox_url: str | None = None
+    sandbox_api_key: SecretStr | None = None
     # Embeddings locales (Qwen3-Embedding en llama.cpp, nativo en la Mac; 7.6, 11.2).
     embeddings_base_url: str = "http://127.0.0.1:8792"
     embeddings_model: str = "qwen3-embedding"

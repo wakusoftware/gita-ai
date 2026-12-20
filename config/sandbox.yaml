@@ -1,0 +1,23 @@
+# Sandbox de código (spec 7.8). El gestor (servicio `sandbox` del compose) lo lee al arrancar.
+image: gita-ai/sandbox:dev
+
+# Reserva caliente: sandboxes listos (kernel y bibliotecas cargados) esperando una tarea.
+warm: 1
+# Un sandbox de la reserva sin usar se recrea pasado este tiempo.
+recycle_idle_hours: 6
+# Un sandbox asignado a una conversación o tarea se destruye tras este tiempo sin actividad.
+assigned_idle_minutes: 30
+# Sandboxes asignados a la vez como máximo (además de la reserva).
+max_assigned: 4
+
+limits:
+  cpus: 2
+  memory_mb: 4096
+  tmp_mb: 512
+  pids: 256
+
+run:
+  timeout_s: 600         # por celda; al vencer se interrumpe el kernel
+  max_output_chars: 20000
+  max_input_mb: 20       # datos que se copian al sandbox por llamada
+  max_output_mb: 40      # imágenes y archivos que se recogen por celda

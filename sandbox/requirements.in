@@ -1,0 +1,26 @@
+# Bibliotecas del sandbox (spec 7.8). Sin red en ejecución: todo va en la imagen.
+# Regenerar requirements.lock: ver README (sección Sandbox).
+numpy
+pandas
+polars
+pyarrow
+duckdb
+scipy
+statsmodels
+scikit-learn
+xgboost
+lightgbm
+imbalanced-learn
+joblib
+matplotlib
+seaborn
+openpyxl
+xlsxwriter
+python-docx
+python-pptx
+pypdf
+tabulate
+python-dateutil
+ipykernel
+jupyter_client
+matplotlib-inline

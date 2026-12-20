@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent, format_sse_event
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -97,6 +97,7 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         ):
             await detector.health()  # vuelve a probar si Qwen estaba caído
         return {
+            "sandbox": await _sandbox_status(rt),
             "privacy": rt.privacy.status(),
             "storage": {"database": rt.database, "memory": rt.memory_status},
             "assistant": settings.assistant_name,
@@ -195,6 +196,22 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         rt: Runtime = Depends(runtime), thread_id: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
         return await rt.audit.list(limit=min(limit, 1000), thread_id=thread_id)
+
+    # --- archivos generados (gráficos, tablas, documentos) ----------------------------
+
+    @app.get("/api/files/{file_id}", dependencies=auth)
+    async def get_file(file_id: str, rt: Runtime = Depends(runtime)) -> FileResponse:
+        found = rt.files.get(file_id) if rt.files else None
+        if not found or not found[1].exists():
+            raise HTTPException(status_code=404, detail="Archivo no encontrado.")
+        meta, path = found
+        return FileResponse(
+            path,
+            media_type=meta.mime,
+            filename=meta.nombre,
+            content_disposition_type="inline" if meta.inline else "attachment",
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"},
+        )
 
     # --- búsqueda documental (H4c) ---------------------------------------------------
 
@@ -367,12 +384,25 @@ def _tool_calls(update: dict) -> list[dict]:
 
 
 def _tool_end(msg: ToolMessage) -> dict:
-    return {
+    out = {
         "id": msg.tool_call_id,
         "name": msg.name,
         "chars": len(msg.text),
         "ok": msg.status != "error",
     }
+    artifact = getattr(msg, "artifact", None)
+    if isinstance(artifact, dict) and artifact.get("archivos"):
+        out["files"] = artifact["archivos"]
+    return out
+
+
+async def _sandbox_status(rt: Runtime) -> dict[str, Any]:
+    if rt.sandbox is None:
+        return {"enabled": False}
+    try:
+        return {"enabled": True, "ok": True, **await rt.sandbox.status()}
+    except Exception as exc:  # noqa: BLE001 - el panel muestra el fallo
+        return {"enabled": True, "ok": False, "error": str(exc)}
 
 
 def _serialize(messages: list, rt: Runtime) -> list[dict]:

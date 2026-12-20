@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   fetchApprovals,
+  fetchFileBlob,
   fetchStatus,
   fetchThread,
   fetchKnowledge,
@@ -16,8 +17,10 @@ import {
   type ApprovalAction,
   type ChatEvent,
   type Decision,
+  type GeneratedFile,
   type PendingApproval,
   type PrivacyStatus,
+  type SandboxStatus,
   type Status,
   type StoredMessage,
   type Thread,
@@ -286,6 +289,9 @@ export default function App() {
                 ) : (
                   <div key={i} className="msg assistant">
                     {t.tools.length > 0 && <ToolTraceView tools={t.tools} />}
+                    <GeneratedFiles
+                      files={t.tools.flatMap((x) => x.files ?? [])}
+                    />
                     {t.text ? (
                       <Markdown remarkPlugins={[remarkGfm]}>{t.text}</Markdown>
                     ) : (
@@ -414,7 +420,8 @@ function StatusPanel({
     (status.privacy?.enabled &&
       status.privacy.detector !== "spacy" &&
       (!status.privacy.ok || status.privacy.degraded)) ||
-    (status.storage && !status.storage.memory?.ok);
+    (status.storage && !status.storage.memory?.ok) ||
+    (status.sandbox?.enabled && (!status.sandbox.ok || !!status.sandbox.error));
   return (
     <details className="status">
       <summary>
@@ -431,6 +438,7 @@ function StatusPanel({
           Modelo: {status.model.name}
         </div>
         {status.privacy && <PrivacyRow p={status.privacy} />}
+        {status.sandbox && <SandboxRow s={status.sandbox} />}
         <KnowledgeRows />
         {status.storage && (
           <div className="row" title={status.storage.memory?.detail}>
@@ -496,6 +504,116 @@ function PrivacyRow({ p }: { p: PrivacyStatus }) {
   );
 }
 
+function SandboxRow({ s }: { s: SandboxStatus }) {
+  if (!s.enabled)
+    return (
+      <div className="row">
+        <span className="dot off" />
+        Sandbox de código<span className="muted"> — no configurado</span>
+      </div>
+    );
+  const healthy = !!s.ok && !s.error;
+  const detail = !s.ok
+    ? "no responde"
+    : s.error
+      ? s.error
+      : `${s.listos ?? 0} listo${s.listos === 1 ? "" : "s"}` +
+        (s.preparando ? `, ${s.preparando} preparando` : "") +
+        (s.en_uso ? ` · ${s.en_uso} en uso` : "");
+  return (
+    <div className="row" title={s.error ?? detail}>
+      <span className={healthy ? "dot ok" : "dot bad"} />
+      Sandbox de código<span className="muted"> — {detail}</span>
+    </div>
+  );
+}
+
+function GeneratedFiles({ files }: { files: GeneratedFile[] }) {
+  if (files.length === 0) return null;
+  return (
+    <div className="generated">
+      {files.map((f) =>
+        f.inline ? (
+          <GeneratedImage key={f.id} file={f} />
+        ) : (
+          <FileChip key={f.id} file={f} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function useFileUrl(id: string, load: boolean) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!load) return;
+    let alive = true;
+    let created: string | null = null;
+    fetchFileBlob(id)
+      .then((u) => {
+        created = u;
+        if (alive) setUrl(u);
+        else URL.revokeObjectURL(u);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [id, load]);
+  return { url, failed };
+}
+
+function GeneratedImage({ file }: { file: GeneratedFile }) {
+  const { url, failed } = useFileUrl(file.id, true);
+  if (failed)
+    return <div className="file-chip muted">{file.nombre}: no disponible</div>;
+  if (!url) return <div className="figure loading">Cargando gráfico…</div>;
+  return (
+    <figure className="figure">
+      <img src={url} alt={file.nombre} />
+      <figcaption>
+        <a href={url} download={file.nombre}>
+          Descargar {file.nombre}
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
+function FileChip({ file }: { file: GeneratedFile }) {
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const u = await fetchFileBlob(file.id);
+      const a = document.createElement("a");
+      a.href = u;
+      a.download = file.nombre;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(u), 10_000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button className="file-chip" onClick={download} disabled={busy}>
+      <span className="file-ext">
+        {file.nombre.split(".").pop()?.toUpperCase()}
+      </span>
+      <span>{file.nombre}</span>
+      <span className="muted">{formatBytes(file.bytes)}</span>
+    </button>
+  );
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
 function fromStored(messages: StoredMessage[]): Turn[] {
   const turns: Turn[] = [];
   const results = new Map(
@@ -506,7 +624,7 @@ function fromStored(messages: StoredMessage[]): Turn[] {
     if (m.role === "assistant") {
       const tools = m.tools.map((t) => {
         const r = results.get(t.id);
-        return { ...t, done: true, chars: r?.chars, ok: r?.ok };
+        return { ...t, done: true, chars: r?.chars, ok: r?.ok, files: r?.files };
       });
       const last = turns[turns.length - 1];
       // Un turno del asistente puede abarcar varios mensajes (llamadas y respuesta final).

@@ -285,6 +285,19 @@ def run() -> None:
     )
 
 
+@app.command("sandbox-manager")
+def sandbox_manager(port: int = typer.Option(8080, help="Puerto interno del compose")) -> None:
+    """Gestor del sandbox de código (servicio `sandbox` del compose; spec 7.8)."""
+    import uvicorn
+
+    from asistente.sandbox.service import create_manager
+
+    settings = Settings()
+    logging.basicConfig(level=settings.log_level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # cada llamada a Docker, no
+    uvicorn.run(create_manager(settings), host="0.0.0.0", port=port, log_level="warning")
+
+
 @app.command()
 def login(
     connector: str = typer.Argument(..., help="calendar | plaud"),

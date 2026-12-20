@@ -21,9 +21,10 @@ SECRET_VARS = (
     "GOOGLE_TOKEN_KEY",
     "PRIVACY_LLM_API_KEY",
     "POSTGRES_PASSWORD",
+    "SANDBOX_API_KEY",
 )
 # Claves que genera el propio asistente (no vienen de ningún proveedor).
-GENERATED = ("GOOGLE_TOKEN_KEY", "PRIVACY_LLM_API_KEY", "POSTGRES_PASSWORD")
+GENERATED = ("GOOGLE_TOKEN_KEY", "PRIVACY_LLM_API_KEY", "POSTGRES_PASSWORD", "SANDBOX_API_KEY")
 
 
 def _new_value(var: str) -> str:
