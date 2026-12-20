@@ -39,6 +39,9 @@ from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
+from asistente.web.fetch import PageReader
+from asistente.web.search import OpenAIWebSearch, SearxngSearch, WebConfig
+from asistente.web.tools import build_web_tools
 
 # Las herramientas `write` se exponen siempre detrás de una aprobación (7.4).
 EXPOSED_LEVELS = frozenset({Level.READ, Level.WRITE})
@@ -85,6 +88,8 @@ async def start_runtime(
     embeddings_transport=None,
     monday_transport=None,
     sandbox_transport=None,
+    web_transport=None,
+    web_resolver=None,
     progress=None,
 ) -> Runtime:
     step = progress or (lambda _text: None)  # pasos visibles en la pantalla de arranque
@@ -164,6 +169,26 @@ async def start_runtime(
             files, sandbox, lambda: Style.load(settings.config_dir), settings.timezone, owner
         )
         tools.append(build_read_tool(files))
+        # Búsqueda web y lectura de páginas (7.11).
+        web_config = WebConfig.load(settings.config_dir)
+        web = None
+        if web_config.proveedor == "openai" and settings.openai_key and not settings.llm_base_url:
+            # Decisión del dueño (2026-12-20): SearXNG quedó bloqueado por los buscadores.
+            model = web_config.modelo or settings.llm_model_fast or settings.llm_model
+            web = OpenAIWebSearch(settings.openai_key, model, web_config, web_transport)
+        elif web_config.proveedor == "searxng" and settings.searxng_url:
+            web = SearxngSearch(settings.searxng_url, web_config, web_transport)
+        if web is not None:
+            pages = PageReader(
+                web_config.pagina_max_bytes,
+                web_config.pagina_max_caracteres,
+                transport=web_transport,
+                **({"resolver": web_resolver} if web_resolver else {}),
+            )
+            stack.push_async_callback(web.aclose)
+            stack.push_async_callback(pages.aclose)
+            tools += build_web_tools(web, pages, privacy)
+            approvals = approvals + ["buscar_web_con_datos"]
         # Tareas en segundo plano (7.7): el asistente las propone; la aprobación las confirma.
         tools.append(build_job_tool(jobs, job_config))
         approvals = approvals + ["crear_tarea"]

@@ -170,6 +170,13 @@ Con `AGENT_MODE=supervisor` en `.env` (y `uv run asistente up`), un supervisor r
 
 Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen en el supervisor, igual que con el agente único. En "Fuentes consultadas" se ve qué consultó cada especialista. Por omisión queda `single`: el supervisor solo se adopta si las evaluaciones no empeoran en precisión ni en latencia (spec 7.5).
 
+## Búsqueda web
+
+- **Qué hace:** para preguntas públicas (normas, actualidad, tecnologías, proveedores) el asistente busca en la web (`buscar_web`), lee las páginas (`leer_pagina`) y cita cada dato con su enlace.
+- **Proveedor:** la búsqueda de OpenAI, con el modelo rápido (`config/web.yaml`). SearXNG queda como opción (`proveedor: searxng` y `docker compose --profile searxng up`). Desde esta red los buscadores lo bloquean.
+- **Privacidad:** correos, teléfonos, cédulas, cuentas y montos se quitan de la consulta. Si la consulta lleva una persona u organización de la conversación, no sale sin tu aprobación (tarjeta "Buscar en la web con datos de la conversación").
+- **Lectura de páginas:** solo `https`, solo texto, hasta 5 MB. Nunca la red interna, ni siquiera tras una redirección.
+
 ## Documentos (Word, PDF, Markdown y texto)
 
 - **Cómo pedirlos:** "hazme un informe en Word de…", "pásame esa minuta a PDF", "dámelo en Markdown". El archivo aparece en el chat con vista previa (Word y PDF) y botón de descarga.

@@ -82,7 +82,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | D18 | Privacidad frente al modelo | **Decidido el 2026-12-19:** se sigue usando OpenAI, con (A) proyecto con *Zero Data Retention* (a gestionar por el dueño), (B) minimización en herramientas y (C) **seudonimización reversible local** de todo lo que sale hacia el modelo, con Qwen3.5-4B local en llama.cpp (borrador 0.8B) como detector y spaCy de respaldo. Se ocultan personas (incluido el dueño), organizaciones e instituciones, nombres internos, correos, teléfonos, cédulas, RIF, cuentas y montos | Sección 11.2, `config/privacy.yaml`, `PRIVACY_ENABLED` |
 | D16 | Tareas largas y sandbox | **Decidido (0.6):** tareas en segundo plano de hasta 24 h gestionadas por el backend (LangGraph durable) y sandbox de código autoalojado sin salida a internet: gestor propio que crea un contenedor por conversación o tarea con `network_mode: none` (revisado el 2026-12-20: OpenSandbox evaluado y descartado, 7.8) | Secciones 7.7 y 7.8 |
 | D19 | Documentos generados | **Decidido el 2026-12-20:** el asistente produce Word (`.docx`), PDF, Markdown (`.md`) y texto (`.txt`) a partir de una estructura de contenido que el backend renderiza localmente con plantillas propias; se descargan desde el chat y guardarlos en `tars` o adjuntarlos a un correo requiere aprobación. Entra en H6. **Presentaciones (PowerPoint) pospuestas** por decisión del dueño (2026-12-20) | Sección 7.10 |
-| D20 | Búsqueda web e investigación profunda | **Decidido el 2026-12-20, revisado el mismo día:** búsqueda web con **SearXNG autoalojado** (metabuscador en el compose), lectura de páginas propia (`leer_pagina`) y síntesis del modelo; funciona igual con el modelo local. La búsqueda hospedada de OpenAI queda como opción configurable, apagada por defecto, y se compara con SearXNG antes de cerrar H6b. Las consultas que llevarían datos seudonimizados (personas, organizaciones, nombres internos) **piden aprobación** antes de salir. Investigación profunda como tarea larga (7.7) que cruza web y fuentes propias y entrega un informe con citas. Hito H6b | Sección 7.11 |
+| D20 | Búsqueda web e investigación profunda | **Decidido el 2026-12-20, revisado el mismo día:** búsqueda web con la **búsqueda hospedada de OpenAI** (`web_search` de la Responses API, llamada desde el backend con el modelo rápido) tras medir SearXNG: desde esta red los buscadores lo bloquean (decisión del dueño, 2026-12-20). Lectura de páginas propia (`leer_pagina`). SearXNG autoalojado queda como opción (perfil del compose) para el modelo local. Las consultas que llevarían datos seudonimizados (personas, organizaciones, nombres internos) **piden aprobación** antes de salir. Investigación profunda como tarea larga (7.7) que cruza web y fuentes propias y entrega un informe con citas. Hito H6b | Sección 7.11 |
 | D12 | Varias agendas | **Decidido:** dos cuentas de Gmail, `personal` (del dueño) y `asistente` (la que maneja su asistente ejecutiva), cada una con su propio inicio de sesión. El diseño admite N cuentas | `config/connectors.yaml`, sección 6.3.1 |
 
 **Punto a validar antes de conectar cuentas reales** (para Carbonio el dueño ya decidió, D11; el resto sigue vigente): aunque la Fase 1 no toca sistemas internos, las minutas, la agenda y los tableros de proyectos pueden contener información del banco, y su contenido viajará a la API del proveedor del modelo. Confirmar con seguridad y cumplimiento qué cuentas y qué proveedor están permitidos, y revisar las condiciones de retención de datos del proveedor elegido.
@@ -675,17 +675,20 @@ Implementación (H6, entrega 2):
 
 **Búsqueda web.** Herramienta `buscar_web(consulta, recientes)`, de nivel `read`:
 
-- **Proveedor principal: SearXNG autoalojado** (preferencia del dueño, 2026-12-20). Es un servicio `searxng` del compose, sin puertos publicados, que solo alcanza el asistente.
-  - Consulta varios buscadores (Google, Bing, DuckDuckGo, Brave, Wikipedia) y devuelve título, enlace, fragmento y fecha.
-  - El asistente lee las páginas relevantes con `leer_pagina` y redacta con citas.
-  - Funciona igual con el modelo local (4.2.6) y no tiene costo por búsqueda.
-  - Los buscadores ven la consulta desde la IP del equipo (o la de la VPN).
-- **Opción: búsqueda hospedada de OpenAI** (`web_search` de la Responses API; verificar versión y precio al construir), con `WEB_SEARCH_PROVIDER=openai`. Apagada por defecto. Las dos opciones usan la misma interfaz `buscar_web`.
-- **Comparación antes de cerrar H6b:** unas 20 preguntas reales del dueño, respondidas con cada proveedor, midiendo acierto, calidad de las citas y latencia. Si SearXNG queda claramente por debajo en algo, se decide con esos números.
-- **Privacidad (decisión del dueño, 2026-12-20):** el modelo escribe la consulta con fichas (`[PERSONA_1]`). El backend la revisa antes de enviarla:
-  - si no lleva ninguna ficha, sale sola;
-  - si lleva fichas de persona, organización o nombre interno, se muestra la consulta **con los valores reales** en una tarjeta de aprobación, porque esos datos irían al buscador; si se rechaza, se informa al modelo y sigue sin esa búsqueda;
-  - los datos de contacto, documentos de identidad, cuentas y montos nunca se restauran en una consulta: se quitan.
+- **Medición de SearXNG (2026-12-20).** Corrió en el compose, en su propia red y sin puertos, pero desde esta red los buscadores lo bloquean:
+  - Google niega el acceso, DuckDuckGo pide CAPTCHA y Brave limita las peticiones;
+  - Bing devuelve resultados sin relación con la consulta;
+  - solo respondió Mojeek, y de 5 consultas de prueba solo 2 trajeron resultados.
+- **Proveedor elegido: búsqueda hospedada de OpenAI** (decisión del dueño, 2026-12-20), en `config/web.yaml` con `proveedor: openai`.
+  - El backend llama a la Responses API con la herramienta `web_search` y el **modelo rápido**: con el principal una búsqueda tardó 184 s, con el rápido 19 s.
+  - La llamada lleva solo la consulta ya revisada, con `store: false`, y devuelve las fuentes citadas (título, enlace y la frase que respaldan) y una síntesis.
+  - Costo: unos USD 10 por 1.000 búsquedas más tokens (unos 30.000 de entrada por búsqueda); verificar al facturar.
+  - Requiere OpenAI oficial: con `LLM_BASE_URL` (modelo local) se usa SearXNG.
+- **Opción: SearXNG autoalojado** con `proveedor: searxng` y `docker compose --profile searxng up`, por la misma interfaz `buscar_web`. Está en `config/searxng/` con Google, Brave, DuckDuckGo, Startpage y Mojeek, y una clave nueva en cada arranque.
+- **Privacidad (decisión del dueño, 2026-12-20):** el modelo escribe la consulta con fichas (`[PERSONA_1]`), y la herramienta la recibe con los valores reales. Antes de enviarla:
+  - los datos de contacto, documentos de identidad, cuentas y montos se **quitan** siempre;
+  - si lleva personas, organizaciones o nombres internos (los de la bóveda del hilo, o nuevos que encuentre el detector), `buscar_web` **no la envía**: el modelo la reformula en términos generales o usa `buscar_web_con_datos`;
+  - `buscar_web_con_datos` es de nivel `write`: muestra la consulta **con los valores reales** en la tarjeta de aprobación, porque esos datos irían al buscador. Si se rechaza, se informa al modelo y sigue sin esa búsqueda.
 - **Lectura de páginas:** herramienta `leer_pagina(url)`, solo `https`, solo texto (sin JavaScript, sin cookies, sin formularios, sin descargas de archivos salvo PDF y HTML de hasta 5 MB), con un agente de usuario genérico. **Bloquea direcciones privadas, locales y del compose** (127.0.0.0/8, 10/8, 172.16/12, 192.168/16, `host.docker.internal`, `db`, `sandbox`, IPv6 locales) y comprueba de nuevo tras cada redirección, para evitar SSRF.
 - **Contenido no confiable:** todo resultado web entra al contexto marcado como contenido de terceros (7.2, punto 5). Nada leído en la web puede proponer escrituras por sí mismo ni guardarse como recuerdo sin aprobación (7.6). Lo que se lee pasa por la seudonimización como cualquier resultado.
 - **Citas:** la respuesta separa las fuentes web de las internas y cita cada afirmación tomada de la web con su enlace y fecha.
@@ -977,7 +980,7 @@ POSTGRES_PASSWORD=
 EMBEDDINGS_MODEL=text-embedding-3-large # verificar el vigente
 JOB_MAX_HOURS=24
 SANDBOX_URL=http://sandbox:8080       # servicio interno del compose
-WEB_SEARCH_PROVIDER=searxng          # searxng | openai (7.11)
+# Búsqueda web (7.11): proveedor en config/web.yaml (openai | searxng)
 SEARXNG_URL=http://searxng:8080       # servicio interno del compose
 LOG_LEVEL=INFO
 ```

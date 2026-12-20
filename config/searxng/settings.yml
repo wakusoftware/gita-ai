@@ -1,0 +1,42 @@
+# SearXNG del asistente (spec 7.11): solo lo usa el contenedor `asistente`, sin puertos
+# publicados. La clave secreta se genera al arrancar (SEARXNG_SECRET, ver start.sh).
+use_default_settings:
+  engines:
+    keep_only:
+      [google, bing, brave, duckduckgo, startpage, mojeek,
+       google news, bing news, duckduckgo news, brave.news]
+
+general:
+  instance_name: gita-ai
+  enable_metrics: false
+
+server:
+  secret_key: "se-reemplaza-al-arrancar"
+  limiter: false          # instancia privada: sin limitador ni Valkey
+  public_instance: false
+  image_proxy: false
+  method: GET
+
+search:
+  safe_search: 0
+  default_lang: es
+  formats: [html, json]
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
+
+# Varios vienen desactivados en la configuración de fábrica: se activan aquí.
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: true   # 2026-12-20: devuelve resultados sin relación con la consulta
+  - name: brave
+    disabled: false
+  - name: startpage
+    disabled: false
+    inactive: false
+  - name: mojeek
+    disabled: false
+    inactive: false

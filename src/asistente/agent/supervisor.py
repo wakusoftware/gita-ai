@@ -72,6 +72,12 @@ DOMAINS = (
         "con código en el sandbox (cálculos, tablas, gráficos)",
         names=("buscar_documentos", "ejecutar_python"),
     ),
+    Domain(
+        "investigador",
+        "Investigador",
+        "búsqueda en la web pública y lectura de páginas, con enlaces y fechas para citar",
+        names=("buscar_web", "leer_pagina"),
+    ),
 )
 
 SUBAGENT_NOTE = """

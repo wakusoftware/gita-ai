@@ -1,0 +1,11 @@
+# Búsqueda web y lectura de páginas (spec 7.11, H6b).
+# openai: herramienta web_search de la Responses API (decisión del dueño, 2026-12-20: desde
+#   esta red los buscadores bloquean a SearXNG). Requiere OpenAI oficial (sin LLM_BASE_URL).
+# searxng: autoalojado (perfil `searxng` del compose); queda como opción.
+proveedor: openai
+modelo:                     # vacío: el modelo rápido (LLM_MODEL_FAST)
+max_resultados: 8
+timeout_s: 12
+idioma: es
+pagina_max_bytes: 5000000   # 5 MB
+pagina_max_caracteres: 20000

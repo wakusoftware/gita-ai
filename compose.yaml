@@ -13,9 +13,13 @@ services:
       DATABASE_URL: postgresql://asistente@db:5432/asistente
       # Gestor del sandbox de código (7.8), solo en la red interna del compose.
       SANDBOX_URL: http://sandbox:8080
+      # Búsqueda web (7.11): SearXNG en su propia red, solo con el asistente.
+      SEARXNG_URL: http://searxng:8080
     depends_on:
       db: { condition: service_healthy }
       sandbox: { condition: service_started }
+      searxng: { condition: service_started, required: false }
+    networks: [default, web]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -65,6 +69,19 @@ services:
     network_mode: none
     restart: "no"
 
+  # Búsqueda web (7.11): metabuscador autoalojado. Red propia (`web`): llega a internet y al
+  # asistente, no a la base ni al sandbox. Sin puertos publicados.
+  searxng:
+    image: searxng/searxng:2026.11.29-ed70399f6
+    # Opcional (config/web.yaml → proveedor: searxng): `docker compose --profile searxng up`.
+    profiles: [searxng]
+    networks: [web]
+    volumes:
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./config/searxng/start.sh:/start.sh:ro
+    entrypoint: ["/bin/sh", "/start.sh"]   # clave secreta nueva en cada arranque
+    restart: unless-stopped
+
   db:
     image: pgvector/pgvector:1.0.0-pg17
     environment:
@@ -85,6 +102,9 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  web: {}
 
 secrets:
   llm_api_key: { environment: LLM_API_KEY }

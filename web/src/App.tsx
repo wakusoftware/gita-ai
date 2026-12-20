@@ -1052,6 +1052,7 @@ function fromStored(messages: StoredMessage[]): Turn[] {
 
 const ACTION_LABELS: Record<string, string> = {
   crear_tarea: "Crear tarea en segundo plano",
+  buscar_web_con_datos: "Buscar en la web con datos de la conversación",
   create_item: "Crear asignación",
   change_item_column_values: "Actualizar asignación",
   create_update: "Comentar en asignación",
