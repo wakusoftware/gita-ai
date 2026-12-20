@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ log = logging.getLogger(__name__)
 
 RUNNER = "/opt/sandbox/run_cell.py"
 PING_TIMEOUT_S = 150
+CONVERT_TIMEOUT_S = 180
+CONVERT_FORMATS = {"pdf", "png"}
 NAME_RE = re.compile(r"^[\w][\w.\- ]{0,99}$")
 
 DEFAULTS: dict[str, Any] = {
@@ -205,6 +208,41 @@ class SandboxPool:
             else None,
             "error": self.error,
         }
+
+    # --- conversión de documentos (LibreOffice sin interfaz, 7.10) -----------------------
+
+    async def convert(self, name: str, data: bytes, formats: list[str]) -> dict[str, bytes]:
+        """Convierte un .docx a PDF o PNG (primera página) en un sandbox desechable."""
+        if not NAME_RE.match(name):
+            raise SandboxError(f"Nombre de archivo no permitido: {name!r}")
+        if set(formats) - CONVERT_FORMATS:
+            raise SandboxError("Formato de conversión no permitido.")
+        session = f"conversion-{uuid.uuid4().hex[:12]}"
+        box = await self.acquire(session)
+        try:
+            await self.docker.put_files(box.cid, "/work", {f"entrada/{name}": data})
+            for fmt in formats:
+                code = await self.docker.exec(
+                    box.cid,
+                    [
+                        "soffice",
+                        "--headless",
+                        "--norestore",
+                        "-env:UserInstallation=file:///tmp/libreoffice",
+                        "--convert-to",
+                        fmt,
+                        "--outdir",
+                        "/work/conversion",
+                        f"/work/entrada/{name}",
+                    ],
+                    CONVERT_TIMEOUT_S,
+                )
+                if code != 0:
+                    raise SandboxError(f"LibreOffice no pudo convertir a {fmt} (código {code}).")
+            limit = self.cfg["run"]["max_output_mb"] * 1024 * 1024
+            return await self.docker.get_dir(box.cid, "/work/conversion", limit)
+        finally:
+            await self.release(session)
 
     # --- ejecución ---------------------------------------------------------------------
 

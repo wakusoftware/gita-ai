@@ -1,0 +1,14 @@
+# Estilo de los documentos generados (spec 7.10).
+# Plantillas institucionales opcionales en esta carpeta:
+#   documento.docx     → base de los Word (estilos, encabezado, pie). Se usa si existe.
+colores:
+  primario: "1F3864"   # títulos, barras
+  acento: "2E75B6"     # líneas y detalles
+  texto: "262626"
+  suave: "7F7F7F"      # pies, notas
+  tabla_cabecera: "1F3864"
+  tabla_cebra: "EEF3FA"
+fuentes:
+  titulos: Calibri
+  cuerpo: Calibri
+pie: "Documento de trabajo"   # texto del pie de página

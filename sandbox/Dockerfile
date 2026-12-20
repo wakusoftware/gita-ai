@@ -3,9 +3,11 @@
 # ejecución. Cada sandbox es un contenedor desechable que crea el gestor (servicio `sandbox`).
 FROM python:3.12-slim-trixie
 
-# libgomp: OpenMP para LightGBM/XGBoost; fuentes para los gráficos.
+# libgomp: OpenMP para LightGBM/XGBoost; fuentes para gráficos y documentos (Carlito y
+# Liberation tienen las métricas de Calibri y Arial); LibreOffice sin interfaz para PDF (7.10).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgomp1 fonts-dejavu-core \
+ && apt-get install -y --no-install-recommends libgomp1 fonts-dejavu-core fonts-liberation2 \
+      fonts-crosextra-carlito libreoffice-writer-nogui libreoffice-impress-nogui poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

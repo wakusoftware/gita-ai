@@ -7,6 +7,7 @@ import itertools
 import json
 
 PNG = b"\x89PNG\r\n\x1a\nfalso"
+PDF = b"%PDF-1.4 falso"
 
 
 class FakeDocker:
@@ -21,6 +22,7 @@ class FakeDocker:
         self.removed: list[str] = []
         self.fail_exec = False
         self.hang = False
+        self.conversions: list[tuple[str, str]] = []
 
     async def image_id(self, image: str) -> str | None:
         return self.image
@@ -58,6 +60,14 @@ class FakeDocker:
 
     async def exec(self, cid: str, cmd: list[str], timeout: float) -> int | None:
         if cmd[-1] == "--ping":
+            return 0
+        if cmd[0] == "soffice":
+            fmt = cmd[cmd.index("--convert-to") + 1]
+            src = cmd[-1]
+            stem = src.rsplit("/", 1)[1].rsplit(".", 1)[0]
+            data = PDF if fmt == "pdf" else PNG
+            self.containers[cid]["files"][f"/work/conversion/{stem}.{fmt}"] = data
+            self.conversions.append((src, fmt))
             return 0
         if self.hang:
             return None

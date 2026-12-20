@@ -245,7 +245,7 @@ async def test_tool_saves_images_and_files_and_never_sends_image_to_model(tmp_pa
     assert base64.b64decode(body["archivos"][0]["datos"]) == b"a\n1"
     files = msg.artifact["archivos"]
     assert [(f["nombre"], f["tipo"], f["inline"]) for f in files] == [
-        ("grafico-1.png", "grafico", True),
+        ("grafico-1-1.png", "grafico", True),
         ("tabla.xlsx", "archivo", False),
     ]
     assert store.get(files[0]["id"])[1].read_bytes() == PNG

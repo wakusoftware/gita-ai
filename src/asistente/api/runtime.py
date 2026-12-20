@@ -13,6 +13,8 @@ from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
 from asistente.connectors.write_guard import CompositeGuard, WriteGuard, item_lookup_via
 from asistente.db import open_database
+from asistente.documents.style import Style
+from asistente.documents.tools import build_document_tools, build_read_tool, build_save_tool
 from asistente.generated import FileStore
 from asistente.knowledge.index import KnowledgeIndex
 from asistente.knowledge.indexer import KnowledgeIndexer
@@ -78,12 +80,15 @@ async def start_runtime(
     embeddings_transport=None,
     monday_transport=None,
     sandbox_transport=None,
+    progress=None,
 ) -> Runtime:
+    step = progress or (lambda _text: None)  # pasos visibles en la pantalla de arranque
     main = main or build_chat_model(settings, "main")
     fast = fast or build_chat_model(settings, "fast")
 
     stack = AsyncExitStack()
     try:
+        step("Cargando la memoria y la base de datos")
         embeddings, memory_status = await open_embeddings(settings, embeddings_transport)
         if embeddings is not None:
             stack.push_async_callback(embeddings.aclose)
@@ -95,6 +100,7 @@ async def start_runtime(
         await audit.setup()
         await migrate_from_sqlite_once(settings, storage)
 
+        step("Conectando con Monday, la agenda, Carbonio y Plaud")
         connectors = ConnectorManager(settings, main.zone, EXPOSED_LEVELS, native_factories)
         stack.push_async_callback(connectors.aclose)
         await connectors.start(load_registry(settings.config_dir))
@@ -105,6 +111,7 @@ async def start_runtime(
             # Una sola agenda (D12): el modelo no ve el listado por cuenta, solo la vista unificada.
             tools = [t for t in tools if not t.name.endswith("__list_events")] + [agenda]
         guard = build_guard(settings, connectors)
+        step("Comprobando la capa de privacidad")
         privacy = build_privacy(settings, privacy_transport)
         if hasattr(privacy.detector, "aclose"):
             stack.push_async_callback(privacy.detector.aclose)
@@ -121,6 +128,7 @@ async def start_runtime(
             tools += build_memory_tools(bank, privacy)
             approvals = approvals + MEMORY_WRITE_TOOLS
             # Búsqueda documental (H4c): mismo store, namespace ("conocimiento", fuente).
+            step("Preparando la búsqueda documental")
             knowledge = KnowledgeIndex(storage.store, storage.db)
             await knowledge.setup()
             meetings = MeetingStore(storage.db)
@@ -142,6 +150,16 @@ async def start_runtime(
             )
             stack.push_async_callback(sandbox.aclose)
             tools.append(build_sandbox_tool(sandbox, files))
+        # Documentos Word, PDF y PowerPoint (7.10); el PDF y la vista previa, en el sandbox.
+        owner = (privacy.config.owner_names or [None])[0]
+        tools += build_document_tools(
+            files, sandbox, lambda: Style.load(settings.config_dir), settings.timezone, owner
+        )
+        tools.append(build_read_tool(files))
+        carbonio = connectors.natives.get("carbonio")
+        if carbonio is not None:
+            tools.append(build_save_tool(files, carbonio.files))
+            approvals = approvals + ["files_save_generated"]
         agent = build_agent(
             settings,
             main.model,

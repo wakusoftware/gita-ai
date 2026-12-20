@@ -79,3 +79,41 @@ async def test_missing_token_marks_error(settings):
         assert "MONDAY_API_TOKEN" in manager.status["monday"].detail
     finally:
         await manager.aclose()
+
+
+async def test_network_failure_at_startup_is_retried(settings, monkeypatch):
+    """El DNS de Docker puede fallar unos segundos al arrancar: se reintenta, no queda caído."""
+    import socket
+
+    from asistente.connectors import loader
+
+    monkeypatch.setattr(loader, "NETWORK_RETRY_DELAYS_S", (0, 0))
+    manager = ConnectorManager(settings, Zone.EXTERNAL, READ)
+    real = manager._start_one
+    calls = []
+
+    async def flaky(spec, account):
+        calls.append(spec.name)
+        if len(calls) == 1:
+            try:
+                raise socket.gaierror(-5, "No address associated with hostname")
+            except socket.gaierror as exc:
+                raise RuntimeError("TransportError") from exc
+        return await real(spec, account)
+
+    monkeypatch.setattr(manager, "_start_one", flaky)
+    await manager.start(load_registry(settings.config_dir))
+    try:
+        assert len(calls) == 2 and manager.status["monday"].state == "ok"
+    finally:
+        await manager.aclose()
+
+
+def test_only_network_errors_are_retried():
+    import socket
+
+    from asistente.connectors.loader import is_network_error
+
+    assert is_network_error(socket.gaierror(-5, "x"))
+    assert is_network_error(ExceptionGroup("g", [ConnectionRefusedError()]))
+    assert not is_network_error(ValueError("credencial inválida"))

@@ -1,5 +1,7 @@
 """Backend FastAPI: chat por SSE, conversaciones, estado e interfaz web."""
 
+import asyncio
+import inspect
 import json
 import logging
 import secrets
@@ -7,16 +9,18 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
-from fastapi.sse import EventSourceResponse, ServerSentEvent, format_sse_event
+from fastapi.sse import ServerSentEvent, format_sse_event
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from asistente.api.runtime import Runtime, start_runtime
+from asistente.api.turns import Turn, TurnRegistry
 from asistente.audit.store import AuditRow, args_summary
 from asistente.audit.store import now as audit_now
 from asistente.privacy.engine import StreamRehydrator
@@ -61,24 +65,85 @@ class DecisionRequest(BaseModel):
     decisions: list[Decision] = Field(min_length=1)
 
 
-def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory | None = None):
+def create_app(
+    settings: Settings | None = None,
+    runtime_factory: RuntimeFactory | None = None,
+    background_start: bool = False,
+):
+    """`background_start`: el servidor escucha de inmediato y muestra la pantalla de arranque
+    mientras se conectan los servicios (así lo usa el contenedor)."""
     settings = settings or get_settings()
     factory = runtime_factory or start_runtime
     session_token = secrets.token_urlsafe(32)
+    boot = {"listo": False, "paso": "Iniciando", "error": None}
+
+    def progress(text: str) -> None:
+        boot["paso"] = text
+        log.info("Arranque: %s", text)
+
+    turns = TurnRegistry()
+
+    async def open_runtime(app: FastAPI) -> None:
+        if background_start:
+            progress("Esperando la red")
+            await wait_for_dns(settings)
+        if "progress" in inspect.signature(factory).parameters:
+            app.state.runtime = await factory(settings, progress=progress)
+        else:
+            app.state.runtime = await factory(settings)
+        boot.update(listo=True, paso="Listo")
+
+    async def close_runtime(app: FastAPI) -> None:
+        await turns.aclose()
+        if app.state.runtime is not None:
+            await app.state.runtime.aclose()
+
+    async def lifecycle(app: FastAPI, stop: asyncio.Event) -> None:
+        # Abrir y cerrar en la misma tarea: las sesiones MCP (anyio) lo exigen.
+        try:
+            await open_runtime(app)
+        except Exception as exc:
+            log.exception("Fallo al arrancar el asistente")
+            boot["error"] = f"{type(exc).__name__}: {exc}"[:300]
+            return
+        try:
+            await stop.wait()
+        finally:
+            await close_runtime(app)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.runtime = await factory(settings)
+        app.state.runtime = None
+        if not background_start:
+            await open_runtime(app)
+            try:
+                yield
+            finally:
+                await close_runtime(app)
+            return
+        stop = asyncio.Event()
+        task = asyncio.create_task(lifecycle(app, stop), name="arranque")
         try:
             yield
         finally:
-            await app.state.runtime.aclose()
+            stop.set()
+            if not boot["listo"]:
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     app = FastAPI(title="Asistente", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.session_token = session_token
 
     def runtime(request: Request) -> Runtime:
-        return request.app.state.runtime
+        rt = request.app.state.runtime
+        if rt is None:
+            raise HTTPException(status_code=503, detail="El asistente está arrancando.")
+        return rt
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        """Sin sesión a propósito: la pantalla de arranque lo consulta (no revela datos)."""
+        return {**boot, "asistente": settings.assistant_name}
 
     def require_token(x_session_token: str = Header(default="")) -> None:
         # Cabecera propia: obliga a un preflight CORS que nadie autoriza (no hay CORS abierto).
@@ -116,19 +181,46 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         }
 
     @app.get("/api/threads", dependencies=auth)
-    async def list_threads(rt: Runtime = Depends(runtime)) -> list[dict[str, str]]:
-        return [t.__dict__ for t in await rt.threads.list()]
+    async def list_threads(rt: Runtime = Depends(runtime)) -> list[dict[str, Any]]:
+        running = turns.running_ids()
+        return [t.__dict__ | {"running": t.id in running} for t in await rt.threads.list()]
 
     @app.get("/api/threads/{thread_id}", dependencies=auth)
     async def get_thread(thread_id: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
         if not await rt.threads.exists(thread_id):
             raise HTTPException(status_code=404, detail="Conversación no encontrada.")
         state = await rt.agent.aget_state(_config(thread_id))
+        messages = list(state.values.get("messages", []))
+        turn = turns.get(thread_id)
+        if turn and not turn.done:
+            # Turno en curso: el historial llega hasta su inicio y el resto se sigue en vivo
+            # por /stream (así no se duplica lo que el turno ya produjo).
+            messages = messages[: turn.base]
+            if turn.user_message is not None:
+                messages.append(HumanMessage(turn.user_message))
+            return {
+                "id": thread_id,
+                "messages": _serialize(messages, rt),
+                "pending_approval": None,
+                "running": True,
+            }
         return {
             "id": thread_id,
-            "messages": _serialize(state.values.get("messages", []), rt),
+            "messages": _serialize(messages, rt),
             "pending_approval": await _pending(rt, thread_id),
+            "running": False,
         }
+
+    @app.get("/api/threads/{thread_id}/stream", dependencies=auth)
+    async def follow_thread(thread_id: str) -> StreamingResponse:
+        turn = turns.get(thread_id)
+        if turn is None:
+            raise HTTPException(status_code=404, detail="No hay un turno en curso.")
+        return StreamingResponse(_follow(turn), media_type="text/event-stream")
+
+    @app.post("/api/threads/{thread_id}/stop", dependencies=auth)
+    async def stop_thread(thread_id: str) -> dict[str, bool]:
+        return {"stopped": await turns.stop(thread_id)}
 
     @app.get("/api/approvals", dependencies=auth)
     async def list_approvals(rt: Runtime = Depends(runtime)) -> list[dict[str, Any]]:
@@ -175,21 +267,17 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
             )
         resume = Command(resume={"decisions": [d[2] for d in decisions]})
 
-        async def resume_stream() -> AsyncIterator[bytes]:
-            yield _sse(ServerSentEvent(event="thread", data={"id": thread_id}))
-            try:
-                async for event in _stream_turn(rt, thread_id, resume):
-                    yield _sse(event)
-            except Exception:  # noqa: BLE001 - el error se informa al usuario
-                log.exception("Fallo al reanudar tras la aprobación")
-                yield _sse(
-                    ServerSentEvent(
-                        event="error", data={"message": "El asistente falló al continuar."}
-                    )
-                )
-            yield _sse(ServerSentEvent(event="done", data={}))
-
-        return StreamingResponse(resume_stream(), media_type="text/event-stream")
+        if turns.running(thread_id):
+            raise HTTPException(status_code=409, detail="El asistente sigue trabajando.")
+        state = await rt.agent.aget_state(_config(thread_id))
+        turn = turns.start(
+            thread_id,
+            len(state.values.get("messages", [])),
+            None,
+            lambda: _stream_turn(rt, thread_id, resume),
+            "El asistente falló al continuar.",
+        )
+        return StreamingResponse(_follow(turn), media_type="text/event-stream")
 
     @app.get("/api/audit", dependencies=auth)
     async def audit_log(
@@ -277,26 +365,30 @@ def create_app(settings: Settings | None = None, runtime_factory: RuntimeFactory
         await _audit_memory(rt, "borrar_recuerdo", memory_id)
         return {"ok": True}
 
-    @app.post("/api/chat", dependencies=auth, response_class=EventSourceResponse)
-    async def chat(
-        body: ChatRequest, rt: Runtime = Depends(runtime)
-    ) -> AsyncIterator[ServerSentEvent]:
+    @app.post("/api/chat", dependencies=auth)
+    async def chat(body: ChatRequest, rt: Runtime = Depends(runtime)) -> StreamingResponse:
         thread_id = body.thread_id or str(uuid.uuid4())
+        if turns.running(thread_id):
+            raise HTTPException(status_code=409, detail="El asistente sigue trabajando.")
         await rt.threads.touch(thread_id, body.message)
-        yield ServerSentEvent(event="thread", data={"id": thread_id})
-        try:
-            turn = {"messages": [HumanMessage(body.message)]}
-            async for event in _stream_turn(rt, thread_id, turn):
-                yield event
-        except Exception:  # noqa: BLE001 - el error se informa al usuario, no se oculta
-            log.exception("Fallo en el turno de chat")
-            yield ServerSentEvent(
-                event="error", data={"message": "El asistente falló en este turno."}
-            )
-        yield ServerSentEvent(event="done", data={})
+        state = await rt.agent.aget_state(_config(thread_id))
+        turn = turns.start(
+            thread_id,
+            len(state.values.get("messages", [])),
+            body.message,
+            lambda: _stream_turn(rt, thread_id, {"messages": [HumanMessage(body.message)]}),
+            "El asistente falló en este turno.",
+        )
+        # El turno corre aparte: si el navegador se desconecta, sigue y se puede retomar.
+        return StreamingResponse(_follow(turn), media_type="text/event-stream")
 
     _mount_web(app, settings, session_token)
     return app
+
+
+async def _follow(turn: Turn) -> AsyncIterator[bytes]:
+    async for event in turn.follow():
+        yield b": ping\n\n" if event is None else _sse(event)
 
 
 def _sse(event: ServerSentEvent) -> bytes:
@@ -443,4 +535,23 @@ def _mount_web(app: FastAPI, settings: Settings, token: str) -> None:
 
 
 def app_factory() -> FastAPI:
-    return create_app()
+    return create_app(background_start=True)
+
+
+async def wait_for_dns(settings: Settings, timeout_s: float = 120) -> None:
+    """Con la VPN, el DNS de Docker puede tardar hasta un minuto tras crear el contenedor;
+    arrancar antes deja conectores caídos y turnos con error de conexión."""
+    host = urlparse(settings.llm_base_url or "https://api.openai.com").hostname
+    if not host or host in {"localhost", "127.0.0.1"} or host.startswith("host.docker"):
+        return
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while True:
+        try:
+            await loop.getaddrinfo(host, 443)
+            return
+        except OSError:
+            if loop.time() > deadline:
+                log.warning("El DNS no resuelve %s; se arranca igual.", host)
+                return
+            await asyncio.sleep(2)

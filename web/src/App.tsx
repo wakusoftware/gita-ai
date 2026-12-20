@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -12,6 +12,8 @@ import {
   type KnowledgeSource,
   fetchThreads,
   streamChat,
+  followThread,
+  stopThread,
   streamDecision,
   type Approval,
   type ApprovalAction,
@@ -49,6 +51,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [viewer, setViewer] = useState<GeneratedFile | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [memoryPending, setMemoryPending] = useState(0);
 
@@ -68,6 +71,9 @@ export default function App() {
   }, [refreshMemoryCount]);
   const bottom = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
+  // Cada seguimiento de un turno tiene su número: al cambiar de conversación, los eventos
+  // del seguimiento anterior se ignoran (el turno sigue en el servidor).
+  const generation = useRef(0);
 
   const refreshThreads = useCallback(() => {
     fetchThreads()
@@ -91,12 +97,38 @@ export default function App() {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns]);
 
+  // Al recargar la página se vuelve a la conversación abierta (y a su turno en curso).
+  useEffect(() => {
+    try {
+      if (threadId) sessionStorage.setItem("hilo", threadId);
+    } catch {
+      /* sin almacenamiento: no pasa nada */
+    }
+  }, [threadId]);
+  const restoredOnce = useRef(false);
+
+  // Deja de seguir el turno en pantalla sin detenerlo: el asistente termina en el servidor.
+  const detach = () => {
+    generation.current += 1;
+    abort.current?.abort();
+    abort.current = null;
+    setBusy(false);
+  };
+
   const openThread = async (id: string) => {
-    if (busy) return;
     const t = await fetchThread(id);
+    detach();
     setShowMemory(false);
     setThreadId(id);
     const restored = fromStored(t.messages);
+    if (t.running) {
+      restored.push({ role: "assistant", text: "", tools: [], pending: true });
+      setTurns(restored);
+      const controller = new AbortController();
+      abort.current = controller;
+      await run((apply) => followThread(id, apply, controller.signal));
+      return;
+    }
     if (t.pending_approval) {
       const last = restored[restored.length - 1];
       if (last?.role === "assistant") last.approval = t.pending_approval;
@@ -111,8 +143,25 @@ export default function App() {
     setTurns(restored);
   };
 
+  useEffect(() => {
+    if (restoredOnce.current) return;
+    restoredOnce.current = true;
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem("hilo");
+    } catch {
+      saved = null;
+    }
+    if (saved) void openThread(saved).catch(() => undefined);
+  }, []);
+
   const newThread = () => {
-    if (busy) return;
+    detach();
+    try {
+      sessionStorage.removeItem("hilo");
+    } catch {
+      /* sin almacenamiento */
+    }
     setShowMemory(false);
     setThreadId(null);
     setTurns([]);
@@ -134,6 +183,8 @@ export default function App() {
     switch (e.event) {
       case "thread":
         setThreadId(e.data.id);
+        // El servidor ya creó la conversación: aparece en Recientes, marcada como activa.
+        refreshThreads();
         break;
       case "token":
         updateLast((t) => (t.text += e.data.text));
@@ -153,38 +204,49 @@ export default function App() {
       case "error":
         updateLast((t) => (t.error = e.data.message));
         break;
+      case "stopped":
+        updateLast((t) => (t.error = "Detenido."));
+        break;
       case "done":
         updateLast((t) => (t.pending = false));
         break;
     }
   };
 
-  const run = async (start: () => Promise<void>) => {
+  const run = async (
+    start: (apply: (e: ChatEvent) => void) => Promise<void>,
+  ) => {
+    const mine = generation.current;
+    const current = () => generation.current === mine;
     setBusy(true);
+    refreshThreads();
     try {
-      await start();
+      await start((e) => current() && applyEvent(e));
     } catch (err) {
-      if ((err as Error).name !== "AbortError")
+      if (current() && (err as Error).name !== "AbortError")
         updateLast((t) => (t.error = `Error: ${(err as Error).message}`));
     } finally {
-      updateLast((t) => (t.pending = false));
-      setBusy(false);
+      if (current()) {
+        updateLast((t) => (t.pending = false));
+        setBusy(false);
+      }
       refreshThreads();
     }
   };
 
-  const send = async () => {
-    const message = input.trim();
+  const send = async (text?: string) => {
+    const message = (text ?? input).trim();
     if (!message || busy) return;
-    setInput("");
+    if (text === undefined) setInput("");
     setTurns((prev) => [
       ...prev,
       { role: "user", text: message },
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
-    abort.current = new AbortController();
-    await run(() =>
-      streamChat(message, threadId, applyEvent, abort.current?.signal),
+    const controller = new AbortController();
+    abort.current = controller;
+    await run((apply) =>
+      streamChat(message, threadId, apply, controller.signal),
     );
   };
 
@@ -199,16 +261,53 @@ export default function App() {
       ),
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
-    await run(() => streamDecision(threadId, decisions, applyEvent));
+    const controller = new AbortController();
+    abort.current = controller;
+    await run((apply) =>
+      streamDecision(threadId, decisions, apply, controller.signal),
+    );
   };
 
-  const stop = () => abort.current?.abort();
+  // Una versión corregida en el mismo turno reemplaza a la anterior: se muestra solo la última.
+  const replaced = useMemo(() => {
+    const last = new Map<string, string>();
+    const all: GeneratedFile[] = [];
+    for (const t of turns)
+      if (t.role === "assistant")
+        for (const tool of t.tools) for (const f of tool.files ?? []) all.push(f);
+    for (const f of all)
+      if (f.tipo === "documento" && f.serie) last.set(`${f.serie}:${f.version ?? 1}`, f.id);
+    return new Set(
+      all
+        .filter(
+          (f) =>
+            f.tipo === "documento" &&
+            f.serie &&
+            last.get(`${f.serie}:${f.version ?? 1}`) !== f.id,
+        )
+        .map((f) => f.id),
+    );
+  }, [turns]);
+
+  // Detener de verdad: el servidor cancela el turno y avisa por el mismo flujo.
+  const stop = () => {
+    if (threadId) void stopThread(threadId).catch(() => abort.current?.abort());
+    else abort.current?.abort();
+  };
+
+  // Mientras algún hilo trabaja, la lista se refresca para mostrar cuándo termina.
+  const anyRunning = busy || threads.some((t) => t.running);
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(refreshThreads, 4000);
+    return () => clearInterval(timer);
+  }, [anyRunning, refreshThreads]);
 
   return (
     <div className="layout">
       <aside className="sidebar">
         <div className="brand">{status?.assistant ?? "Asistente"}</div>
-        <button className="nav-item" onClick={newThread} disabled={busy}>
+        <button className="nav-item" onClick={newThread}>
           <Icon d={ICONS.plus} />
           Nueva conversación
         </button>
@@ -240,10 +339,14 @@ export default function App() {
           {threads.map((t) => (
             <button
               key={t.id}
-              className={t.id === threadId ? "thread active" : "thread"}
-              onClick={() => openThread(t.id)}
-              title={t.title}
+              className={
+                (t.id === threadId ? "thread active" : "thread") +
+                (t.running ? " running" : "")
+              }
+              onClick={() => void openThread(t.id)}
+              title={t.running ? `${t.title}\n(trabajando…)` : t.title}
             >
+              {t.running && <span className="working-dot" aria-label="trabajando" />}
               {t.title}
             </button>
           ))}
@@ -290,7 +393,10 @@ export default function App() {
                   <div key={i} className="msg assistant">
                     {t.tools.length > 0 && <ToolTraceView tools={t.tools} />}
                     <GeneratedFiles
-                      files={t.tools.flatMap((x) => x.files ?? [])}
+                      files={t.tools
+                        .flatMap((x) => x.files ?? [])
+                        .filter((f) => !replaced.has(f.id))}
+                      onOpen={setViewer}
                     />
                     {t.text ? (
                       <Markdown remarkPlugins={[remarkGfm]}>{t.text}</Markdown>
@@ -369,6 +475,18 @@ export default function App() {
             </div>
           </div>
         </main>
+      )}
+      {viewer && (
+        <DocumentViewer
+          file={viewer}
+          busy={busy}
+          onClose={() => setViewer(null)}
+          onRequest={(text) => {
+            void send(
+              `Cambios en el documento «${viewer.nombre}» (versión ${viewer.version ?? 1}): ${text}`,
+            );
+          }}
+        />
       )}
     </div>
   );
@@ -528,13 +646,21 @@ function SandboxRow({ s }: { s: SandboxStatus }) {
   );
 }
 
-function GeneratedFiles({ files }: { files: GeneratedFile[] }) {
+function GeneratedFiles({
+  files,
+  onOpen,
+}: {
+  files: GeneratedFile[];
+  onOpen: (f: GeneratedFile) => void;
+}) {
   if (files.length === 0) return null;
   return (
     <div className="generated">
       {files.map((f) =>
         f.inline ? (
           <GeneratedImage key={f.id} file={f} />
+        ) : f.tipo === "documento" ? (
+          <DocumentCard key={f.id} file={f} onOpen={() => onOpen(f)} />
         ) : (
           <FileChip key={f.id} file={f} />
         ),
@@ -579,6 +705,152 @@ function GeneratedImage({ file }: { file: GeneratedFile }) {
         </a>
       </figcaption>
     </figure>
+  );
+}
+
+function DocumentCard({
+  file,
+  onOpen,
+}: {
+  file: GeneratedFile;
+  onOpen: () => void;
+}) {
+  const { url } = useFileUrl(file.vista_previa ?? "", !!file.vista_previa);
+  const ext = file.nombre.split(".").pop()?.toUpperCase() ?? "";
+  const viewable = !!file.pdf || isText(file);
+  return (
+    <div className="doc-card">
+      <button
+        className="doc-preview"
+        onClick={onOpen}
+        disabled={!viewable}
+        title={viewable ? "Abrir en el visor" : "Sin vista disponible"}
+      >
+        {url ? (
+          <img src={url} alt={`Vista previa de ${file.nombre}`} />
+        ) : (
+          <span className="doc-icon">{ext}</span>
+        )}
+      </button>
+      <div className="doc-info">
+        <FileChip file={file} />
+        <span className="muted">
+          Versión {file.version ?? 1}
+          {file.paginas ? ` · ${file.paginas} páginas` : ""}
+        </span>
+        {viewable && (
+          <button className="link-button" onClick={onOpen}>
+            Abrir y pedir cambios
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function isText(file: GeneratedFile): boolean {
+  return /\.(md|txt)$/i.test(file.nombre);
+}
+
+function useFileText(id: string, load: boolean): string | null {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!load) return;
+    let alive = true;
+    fetchFileBlob(id)
+      .then(async (u) => {
+        const t = await (await fetch(u)).text();
+        URL.revokeObjectURL(u);
+        if (alive) setText(t);
+      })
+      .catch(() => alive && setText("No se pudo cargar el documento."));
+    return () => {
+      alive = false;
+    };
+  }, [id, load]);
+  return text;
+}
+
+function DocumentViewer({
+  file,
+  busy,
+  onClose,
+  onRequest,
+}: {
+  file: GeneratedFile;
+  busy: boolean;
+  onClose: () => void;
+  onRequest: (text: string) => void;
+}) {
+  const textual = isText(file);
+  const { url, failed } = useFileUrl(file.pdf ?? "", !!file.pdf && !textual);
+  const content = useFileText(file.id, textual);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const submit = () => {
+    if (!text.trim() || busy) return;
+    onRequest(text.trim());
+    setText("");
+  };
+  return (
+    <aside className="viewer" aria-label={`Visor de ${file.nombre}`}>
+      <div className="viewer-head">
+        <div className="viewer-title">
+          <strong>{file.nombre}</strong>
+          <span className="muted"> · versión {file.version ?? 1}</span>
+        </div>
+        <FileChip file={file} />
+        <button className="icon-button" onClick={onClose} title="Cerrar (Esc)">
+          ✕
+        </button>
+      </div>
+      <div className="viewer-body">
+        {textual ? (
+          content === null ? (
+            <div className="muted pad">Cargando…</div>
+          ) : file.nombre.endsWith(".md") ? (
+            <div className="text-doc markdown">
+              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+            </div>
+          ) : (
+            <pre className="text-doc">{content}</pre>
+          )
+        ) : failed ? (
+          <div className="muted pad">No se pudo cargar el documento.</div>
+        ) : url ? (
+          <iframe title={file.nombre} src={url} />
+        ) : (
+          <div className="muted pad">Cargando…</div>
+        )}
+      </div>
+      <form
+        className="viewer-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <textarea
+          value={text}
+          placeholder="Pide cambios: «agrega una sección de riesgos», «resume la introducción»…"
+          rows={2}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <button type="submit" disabled={busy || !text.trim()}>
+          {busy ? "Trabajando…" : "Pedir cambios"}
+        </button>
+      </form>
+    </aside>
   );
 }
 

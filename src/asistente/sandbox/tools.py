@@ -61,6 +61,11 @@ class SandboxClient:
         }
         return await self._call("POST", f"/sessions/{session}/run", json=body)
 
+    async def convert(self, name: str, data: bytes, formats: list[str]) -> dict[str, bytes]:
+        body = {"nombre": name, "datos": base64.b64encode(data).decode(), "formatos": formats}
+        result = await self._call("POST", "/convert", json=body)
+        return {f["nombre"]: base64.b64decode(f["datos"]) for f in result["archivos"]}
+
     async def release(self, session: str) -> None:
         await self._call("DELETE", f"/sessions/{session}")
 
@@ -104,10 +109,15 @@ def build_sandbox_tool(client: SandboxClient, files: FileStore) -> BaseTool:
         except SandboxUnavailable as exc:
             return f"Error: {exc}", {"archivos": []}
         saved = []
+        cell = result.get("celda", 0)
         for kind, key in (("grafico", "imagenes"), ("archivo", "archivos")):
             for item in result.get(key, []):
+                name = item["nombre"]
+                if kind == "grafico":
+                    # Únicos en la conversación, para citarlos en un documento (7.10).
+                    name = name.replace("grafico-", f"grafico-{cell}-", 1)
                 meta = files.save(
-                    item["nombre"], base64.b64decode(item["datos"]), "sandbox", current_thread()
+                    name, base64.b64decode(item["datos"]), "sandbox", current_thread()
                 )
                 saved.append({**meta.public(), "tipo": kind})
         return render_result(result, saved), {"archivos": saved}

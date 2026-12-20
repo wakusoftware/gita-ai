@@ -120,3 +120,85 @@ def test_generated_files_need_session_and_download_safely(client):
     assert anon.status_code == 401
     status = client.get("/api/status").json()
     assert status["sandbox"] == {"enabled": False}
+
+
+def test_finished_turn_can_be_followed_and_threads_report_running(client):
+    r = client.post("/api/chat", json={"message": "¿Cómo va Portal Clientes?"})
+    tid = next(d["id"] for k, d in sse_events(r.text) if k == "thread")
+    # Quien recarga la página puede retomar el turno (aquí ya terminado) sin repetirlo.
+    again = sse_events(client.get(f"/api/threads/{tid}/stream").text)
+    assert [k for k, _ in again][-1] == "done" and any(k == "token" for k, _ in again)
+    thread = client.get(f"/api/threads/{tid}").json()
+    assert thread["running"] is False and thread["messages"][0]["role"] == "user"
+    assert all(t["running"] is False for t in client.get("/api/threads").json())
+    assert client.post(f"/api/threads/{tid}/stop").json() == {"stopped": False}
+    assert client.get("/api/threads/otro/stream").status_code == 404
+
+
+def test_startup_screen_while_services_connect(settings, monkeypatch):
+    """El servidor responde enseguida: /api/health informa el paso y el resto espera (503)."""
+    import threading
+    import time
+
+    from asistente.api import app as app_module
+
+    async def no_dns(_settings):
+        return None
+
+    monkeypatch.setattr(app_module, "wait_for_dns", no_dns)
+    gate = threading.Event()
+    main, fast = profile(scripted_turn()), profile([AIMessage("resumen")])
+
+    async def slow_factory(s, progress):
+        import asyncio
+
+        progress("Conectando con Monday")
+        while not gate.is_set():
+            await asyncio.sleep(0.01)
+        return await start_runtime(s, main=main, fast=fast, progress=progress)
+
+    app = create_app(settings, runtime_factory=slow_factory, background_start=True)
+    with TestClient(app) as c:
+        c.headers["X-Session-Token"] = app.state.session_token
+        for _ in range(100):
+            if c.get("/api/health").json()["paso"] == "Conectando con Monday":
+                break
+            time.sleep(0.01)
+        health = c.get("/api/health").json()
+        assert health["listo"] is False and health["paso"] == "Conectando con Monday"
+        assert health["error"] is None and health["asistente"]
+        assert c.get("/api/status").status_code == 503
+        gate.set()
+        for _ in range(500):
+            if c.get("/api/health").json()["listo"]:
+                break
+            time.sleep(0.01)
+        assert c.get("/api/health").json()["listo"] is True
+        assert c.get("/api/status").status_code == 200
+
+
+def test_correction_in_the_same_turn_keeps_one_version(settings):
+    """La marca de turno llega a las herramientas a través del agente (LangGraph)."""
+    doc = {
+        "formato": "md",
+        "titulo": "Informe",
+        "bloques": [{"tipo": "parrafo", "texto": "Hola"}],
+    }
+    main = profile(
+        [
+            AIMessage("", tool_calls=[{"id": "d1", "name": "generar_documento", "args": doc}]),
+            AIMessage("", tool_calls=[{"id": "d2", "name": "generar_documento", "args": doc}]),
+            AIMessage("Listo."),
+        ]
+    )
+
+    async def factory(s):
+        return await start_runtime(s, main=main, fast=profile([AIMessage("x")]))
+
+    app = create_app(settings, runtime_factory=factory)
+    with TestClient(app) as c:
+        c.headers["X-Session-Token"] = app.state.session_token
+        events = sse_events(c.post("/api/chat", json={"message": "informe"}).text)
+    files = [f for k, d in events if k == "tool_end" for f in d.get("files", [])]
+    # Dos entregas de la misma versión: la interfaz muestra solo la última.
+    assert [(f["nombre"], f["version"]) for f in files] == [("Informe.md", 1)] * 2

@@ -19,6 +19,7 @@ FILES_WRITE_TOOLS = {
     "files_update",
     "files_rename",
     "files_move",
+    "files_save_generated",  # documento o gráfico generado → tars (7.10)
 }
 FILES_TOOLS = FILES_WRITE_TOOLS | {"files_list", "files_read"}
 MAIL_SEND_TOOLS = {"mail_send", "mail_reply", "mail_save_draft"}

@@ -146,6 +146,13 @@ class ScopedFiles:
         self._inside[node_id] = True
         return {"id": node_id, "nombre": name, "carpeta": parent_id}
 
+    async def upload_bytes(self, name: str, content: bytes, parent_id: str | None = None) -> dict:
+        parent_id = parent_id or self.root_id
+        await self.ensure_inside(parent_id)
+        node_id = await self._c.upload(parent_id, name, content)
+        self._inside[node_id] = True
+        return {"id": node_id, "nombre": name, "carpeta": parent_id, "bytes": len(content)}
+
     async def update_text(self, node_id: str, content: str) -> dict:
         await self.ensure_inside(node_id)
         node = await self._node(node_id)

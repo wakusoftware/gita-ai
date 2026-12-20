@@ -5,12 +5,14 @@ Si un conector falla, los demás siguen y el fallo queda en el estado para la in
 
 import asyncio
 import logging
+import socket
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
@@ -164,6 +166,8 @@ class ConnectorManager:
                 return name
         if tool_name == "agenda_combinada":  # herramienta propia sobre todas las cuentas
             return "calendar"
+        if tool_name == "files_save_generated":  # documentos generados → tars (7.10)
+            return "carbonio"
         return None
 
     def write_tools(self) -> list[str]:
@@ -184,7 +188,7 @@ class ConnectorManager:
                     self.status[name] = ConnectorStatus(name, "disabled", "deshabilitado")
                     continue
                 try:
-                    await asyncio.wait_for(self._start_one(spec, account), STARTUP_TIMEOUT_S)
+                    await self._start_with_retry(spec, account, name)
                 except (
                     MissingCredential,
                     SessionMissing,
@@ -199,6 +203,27 @@ class ConnectorManager:
                 except Exception as exc:  # noqa: BLE001 - un conector caído no detiene a los demás
                     log.exception("Fallo al arrancar el conector %s", name)
                     self.status[name] = ConnectorStatus(name, "error", _describe(exc))
+
+    async def _start_with_retry(
+        self, spec: ConnectorSpec, account: Account | None, name: str
+    ) -> None:
+        # Al arrancar, el DNS de Docker puede tardar unos segundos (p. ej. con la VPN):
+        # un fallo de red se reintenta antes de dejar el conector caído toda la sesión.
+        for attempt, delay in enumerate((*NETWORK_RETRY_DELAYS_S, None), 1):
+            try:
+                await asyncio.wait_for(self._start_one(spec, account), STARTUP_TIMEOUT_S)
+                return
+            except Exception as exc:
+                if delay is None or not is_network_error(exc):
+                    raise
+                log.warning(
+                    "%s: fallo de red al arrancar (intento %d), reintento en %s s: %s",
+                    name,
+                    attempt,
+                    delay,
+                    _describe(exc),
+                )
+                await asyncio.sleep(delay)
 
     async def _start_one(self, spec: ConnectorSpec, account: Account | None) -> None:
         check_zone(spec, self._model_zone)
@@ -264,6 +289,28 @@ class ConnectorManager:
 
     async def aclose(self) -> None:
         await self._stack.aclose()
+
+
+NETWORK_RETRY_DELAYS_S = (2, 5, 10)
+
+
+def is_network_error(exc: BaseException) -> bool:
+    """Fallo de red o DNS en cualquier punto de la cadena de causas (o del grupo de anyio)."""
+    seen: set[int] = set()
+    stack = [exc]
+    while stack:
+        e = stack.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, ConnectionError | socket.gaierror | httpx.TransportError):
+            return True
+        if type(e).__name__ in {"TransportError", "NameResolutionError", "MaxRetryError"}:
+            return True  # google.auth y urllib3, sin importarlos aquí
+        if isinstance(e, BaseExceptionGroup):
+            stack.extend(e.exceptions)
+        stack.extend([e.__cause__, e.__context__])
+    return False
 
 
 def _describe(exc: BaseException) -> str:

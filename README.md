@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox de código y gráficos) en revisión. Siguen documentos Word/PDF/PowerPoint, tareas largas y supervisor multi-agente.
+> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox y gráficos) cerrada; entrega 2 (documentos Word, PDF, Markdown y texto) en revisión. Siguen tareas largas y supervisor multi-agente.
 
 ## Requisitos
 
@@ -149,6 +149,16 @@ El asistente puede ejecutar Python para calcular, ajustar modelos y graficar ("h
     sh -c "pip install -q -r /r.in >/dev/null && pip freeze" > sandbox/requirements.lock
   uv run asistente up
   ```
+
+## Documentos (Word, PDF, Markdown y texto)
+
+- **Cómo pedirlos:** "hazme un informe en Word de…", "pásame esa minuta a PDF", "dámelo en Markdown". El archivo aparece en el chat con vista previa (Word y PDF) y botón de descarga.
+- **Abrir y pedir cambios:** el documento se abre en el panel lateral; escribes los cambios y sale una nueva versión (`-v2`, `-v3`…), conservando las anteriores.
+- **Gráficos:** puede incluir los que hizo el sandbox en esa conversación.
+- **Estilo:** `config/plantillas/estilo.yaml` define colores, fuentes y pie. Para usar la plantilla institucional, deja ahí `documento.docx` (base de los Word).
+- **PDF y vistas previas:** se generan con LibreOffice dentro del sandbox, sin red.
+- **Guardar en tars:** "guárdalo en tars" lo sube a Files, con aprobación.
+- **Presentaciones (PowerPoint):** todavía no.
 
 ## Carbonio y VPN
 

@@ -24,6 +24,12 @@ class InputFile(BaseModel):
     datos: str  # base64
 
 
+class ConvertRequest(BaseModel):
+    nombre: str = Field(max_length=100)
+    datos: str  # base64
+    formatos: list[str] = Field(min_length=1, max_length=2)
+
+
 class RunRequest(BaseModel):
     codigo: str = Field(min_length=1, max_length=200_000)
     archivos: list[InputFile] = Field(default_factory=list, max_length=20)
@@ -80,6 +86,24 @@ def create_manager(
         except DockerError as exc:
             await pool.release(session)
             raise HTTPException(status_code=502, detail=f"Fallo del sandbox: {exc}") from exc
+
+    @app.post("/convert", dependencies=[Depends(auth)])
+    async def convert(body: ConvertRequest, pool: SandboxPool = Depends(pool_of)) -> dict:
+        try:
+            data = base64.b64decode(body.datos, validate=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Archivo mal codificado.") from exc
+        try:
+            files = await pool.convert(body.nombre, data, body.formatos)
+        except SandboxError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except DockerError as exc:
+            raise HTTPException(status_code=502, detail=f"Fallo del sandbox: {exc}") from exc
+        return {
+            "archivos": [
+                {"nombre": n, "datos": base64.b64encode(d).decode()} for n, d in files.items()
+            ]
+        }
 
     @app.delete("/sessions/{session}", dependencies=[Depends(auth)])
     async def release(

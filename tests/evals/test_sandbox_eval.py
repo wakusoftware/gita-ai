@@ -66,7 +66,7 @@ def sandbox_real(settings):
     fast = ModelProfile(
         model(env.llm_model_fast), env.llm_provider, env.llm_model_fast, env.llm_zone
     )
-    manager = create_manager(s, docker=DockerAPI(socket=sock), maintain_every_s=3600)
+    manager = create_manager(s, docker=DockerAPI(socket=sock, owner="eval"), maintain_every_s=3600)
     holder = {}
 
     async def runtime(cfg):
@@ -113,3 +113,58 @@ def test_regression_chart_and_privacy(sandbox_real):
     status = client.get("/api/status").json()["sandbox"]
     assert status["ok"] and status["en_uso"] == 1, status
     assert os.environ.get("ASISTENTE_KEYCHAIN") == "0"
+
+
+def test_word_report_then_change_request(sandbox_real):
+    """CU-12: informe Word con datos reales, visor PDF y una segunda versión con cambios."""
+    import io
+
+    from docx import Document
+
+    client, rt, sent = sandbox_real
+
+    def chat(message, thread_id=None):
+        events = sse_events(
+            client.post("/api/chat", json={"message": message, "thread_id": thread_id}).text
+        )
+        tid = next(d["id"] for k, d in events if k == "thread")
+        docs = [
+            f
+            for k, d in events
+            if k == "tool_end"
+            for f in d.get("files", [])
+            if f.get("tipo") == "documento"
+        ]
+        tools = [d["name"] for k, d in events if k == "tool_start"]
+        return tid, docs, tools
+
+    def word_text(file_id):
+        doc = Document(io.BytesIO(client.get(f"/api/files/{file_id}").content))
+        cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
+        return " ".join([p.text for p in doc.paragraphs] + cells)
+
+    tid, docs, tools = chat(
+        "Hazme un informe en Word sobre el estado de los proyectos: Core bancario 80 % en "
+        "verde, Sala SOC 45 % en amarillo a cargo de Rosaura Villegas, Portal 20 % en rojo "
+        "por falta de proveedor. Incluye una tabla con los tres proyectos."
+    )
+    assert {d["version"] for d in docs} == {1}, f"una sola versión; herramientas: {tools}"
+    v1 = docs[-1]
+    assert v1["nombre"].endswith(".docx") and v1["version"] == 1 and v1.get("pdf"), v1
+    pdf = client.get(f"/api/files/{v1['pdf']}")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    text = word_text(v1["id"])
+    assert "Rosaura Villegas" in text, text  # el archivo lleva el valor real
+
+    _, docs2, tools2 = chat(
+        f"Cambios en el documento «{v1['nombre']}» (versión 1): agrega al final una sección "
+        "de próximos pasos con: contratar proveedor del Portal y revisar el plan de la Sala SOC.",
+        tid,
+    )
+    assert {d["version"] for d in docs2} == {2}, f"solo la versión 2; herramientas: {tools2}"
+    v2 = docs2[-1]
+    assert v2["version"] == 2 and "-v2" in v2["nombre"], v2
+    text2 = word_text(v2["id"])
+    assert "próximos pasos" in text2.lower() and "Rosaura Villegas" in text2, text2
+    blob = "\n".join(sent)
+    assert "Rosaura" not in blob and "Villegas" not in blob

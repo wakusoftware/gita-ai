@@ -15,6 +15,7 @@ import httpx
 
 SOCKET = "/var/run/docker.sock"
 LABEL = "gita.sandbox"
+OWNER_LABEL = "gita.sandbox.owner"  # cada gestor solo limpia lo suyo
 SANDBOX_UID = 1000
 
 
@@ -23,7 +24,13 @@ class DockerError(RuntimeError):
 
 
 class DockerAPI:
-    def __init__(self, socket: str = SOCKET, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        socket: str = SOCKET,
+        transport: httpx.AsyncBaseTransport | None = None,
+        owner: str = "compose",
+    ):
+        self.owner = owner
         self._http = httpx.AsyncClient(
             transport=transport or httpx.AsyncHTTPTransport(uds=socket),
             base_url="http://docker",
@@ -54,7 +61,7 @@ class DockerAPI:
             "Image": image,
             "User": f"{SANDBOX_UID}:{SANDBOX_UID}",
             "WorkingDir": "/work",
-            "Labels": {LABEL: "1", **labels},
+            "Labels": {LABEL: "1", OWNER_LABEL: self.owner, **labels},
             "NetworkDisabled": True,
             "HostConfig": {
                 # Sin red: solo la interfaz de bucle local dentro del contenedor.
@@ -89,7 +96,12 @@ class DockerAPI:
 
     async def sandboxes(self) -> list[str]:
         resp = await self._req(
-            "GET", "/containers/json", params={"all": "true", "filters": f'{{"label":["{LABEL}"]}}'}
+            "GET",
+            "/containers/json",
+            params={
+                "all": "true",
+                "filters": f'{{"label":["{LABEL}","{OWNER_LABEL}={self.owner}"]}}',
+            },
         )
         return [c["Id"] for c in resp.json()]
 

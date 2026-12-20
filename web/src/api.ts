@@ -25,7 +25,12 @@ export type GeneratedFile = {
   mime: string;
   bytes: number;
   inline: boolean;
-  tipo?: "grafico" | "archivo";
+  tipo?: "grafico" | "archivo" | "documento";
+  vista_previa?: string;
+  pdf?: string;
+  paginas?: number;
+  version?: number;
+  serie?: string | null;
 };
 
 export type SandboxStatus = {
@@ -73,6 +78,7 @@ export type Thread = {
   title: string;
   created_at: string;
   updated_at: string;
+  running?: boolean; // el asistente sigue trabajando en este hilo
 };
 
 export type ApprovalAction = {
@@ -105,8 +111,36 @@ export type StoredMessage =
       files?: GeneratedFile[];
     };
 
+// El servidor se reinició (sesión nueva) o está arrancando: se recarga la página, que
+// muestra la pantalla de arranque y toma la sesión nueva. Con freno para no entrar en bucle.
+function checkSession(r: Response): void {
+  if (r.status !== 401 && r.status !== 503) return;
+  try {
+    const last = Number(sessionStorage.getItem("recarga") ?? 0);
+    if (Date.now() - last < 10000) return;
+    sessionStorage.setItem("recarga", String(Date.now()));
+  } catch {
+    /* sin almacenamiento: se recarga igual */
+  }
+  window.location.reload();
+}
+
+export type Health = {
+  listo: boolean;
+  paso: string;
+  error: string | null;
+  asistente?: string;
+};
+
+export async function fetchHealth(): Promise<Health> {
+  const r = await fetch("/api/health", { cache: "no-store" });
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  return r.json() as Promise<Health>;
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path, { headers: { "X-Session-Token": TOKEN } });
+  checkSession(r);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return r.json() as Promise<T>;
 }
@@ -116,6 +150,7 @@ export async function fetchFileBlob(id: string): Promise<string> {
   const r = await fetch(`/api/files/${encodeURIComponent(id)}`, {
     headers: { "X-Session-Token": TOKEN },
   });
+  checkSession(r);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return URL.createObjectURL(await r.blob());
 }
@@ -127,6 +162,7 @@ export const fetchThread = (id: string) =>
     id: string;
     messages: StoredMessage[];
     pending_approval: Approval | null;
+    running: boolean;
   }>(`/api/threads/${encodeURIComponent(id)}`);
 export const fetchApprovals = () => get<PendingApproval[]>("/api/approvals");
 
@@ -146,6 +182,7 @@ export type ChatEvent =
     }
   | { event: "approval"; data: Approval }
   | { event: "error"; data: { message: string } }
+  | { event: "stopped"; data: Record<string, never> }
   | { event: "done"; data: Record<string, never> };
 
 // SSE sobre POST: EventSource solo admite GET, así que se lee el flujo a mano.
@@ -167,13 +204,36 @@ export function streamDecision(
   threadId: string,
   decisions: Decision[],
   onEvent: (e: ChatEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return streamPost(
     `/api/approvals/${encodeURIComponent(threadId)}`,
     { decisions },
     onEvent,
+    signal,
   );
 }
+
+// Retoma un turno en curso (o recién terminado): llega todo desde su inicio.
+export function followThread(
+  threadId: string,
+  onEvent: (e: ChatEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  return streamPost(
+    `/api/threads/${encodeURIComponent(threadId)}/stream`,
+    undefined,
+    onEvent,
+    signal,
+  );
+}
+
+// Cerrar la pestaña no detiene al asistente; esto sí.
+export const stopThread = (threadId: string) =>
+  send<{ stopped: boolean }>(
+    "POST",
+    `/api/threads/${encodeURIComponent(threadId)}/stop`,
+  );
 
 async function streamPost(
   path: string,
@@ -182,11 +242,12 @@ async function streamPost(
   signal?: AbortSignal,
 ): Promise<void> {
   const r = await fetch(path, {
-    method: "POST",
+    method: body === undefined ? "GET" : "POST",
     headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
+  checkSession(r);
   if (!r.ok || !r.body) {
     let detail = `${r.status} ${r.statusText}`;
     try {
@@ -251,6 +312,7 @@ async function send<T>(
     headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  checkSession(r);
   if (!r.ok) {
     let detail = `${r.status} ${r.statusText}`;
     try {
