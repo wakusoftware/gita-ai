@@ -27,7 +27,14 @@ class GoogleOAuth(_Strict):
 
 
 class ServerManagedOAuth(_Strict):
+    """El servidor hace su propio OAuth y guarda tokens en `$HOME/<home_subdir>`.
+
+    Esa carpeta se guarda sellada en `secrets/<bundle>` y se abre en un HOME temporal.
+    """
+
     type: Literal["server_managed_oauth"]
+    bundle: str | None = None  # p. ej. plaud.json
+    home_subdir: str | None = None  # p. ej. .plaud
 
 
 class CarbonioAuth(_Strict):
@@ -64,6 +71,7 @@ class ConnectorSpec(_Strict):
     transport: Literal["stdio", "http", "native"]  # native: conector propio, sin MCP
     command: str | None = None
     args: list[str] = []
+    env: dict[str, str] = {}  # variables sin secretos para el subproceso
     url: str | None = None
     auth: Auth
     policy: Path

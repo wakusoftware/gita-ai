@@ -1,4 +1,35 @@
-# Plaud (sección 6.4). Nombres a confirmar con `asistente tools` en H3.
-read:    [list_files, get_file, get_note, get_transcript]
-write:   []
-blocked: [login, logout, get_current_user]
+# Plaud (sección 6.4): solo lectura. El servidor expone una familia u otra según la versión
+# de la cuenta (clásica o 4.0); se clasifican ambas.
+# La cuenta del dueño es 4.0 (las clásicas responden "no longer available"): se bloquean
+# para no confundir al modelo.
+read:
+  - list_recordings
+  - get_recording
+  - read_content
+  - get_recording_status
+  - batch_read
+  - search_recordings
+  - search_files
+  - list_folder
+  - get_node
+write: []
+blocked:
+  - list_files           # familia clásica
+  - get_file
+  - get_note
+  - get_transcript
+  - login
+  - logout
+  - get_current_user     # solo diagnóstico
+  - get_workflow         # guías del proveedor; el asistente tiene su propio prompt
+  - get_changes
+  # Escritura (apagada también en el servidor)
+  - create_folder
+  - rename_node
+  - move_nodes
+  - restore_nodes
+  - trash_nodes
+  - update_content
+  - trim_recording
+  - create_share_link
+  - revoke_share_link

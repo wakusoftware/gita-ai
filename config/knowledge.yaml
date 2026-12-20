@@ -17,3 +17,7 @@ sources:
   monday:                  # tableros de config/monday_boards.yaml (textos y actualizaciones)
     enabled: true
     every_min: 30
+  plaud:                   # reuniones grabadas (H5): resumen de Plaud + evento de la agenda
+    enabled: true
+    days: 90
+    every_min: 15

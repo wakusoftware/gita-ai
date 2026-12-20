@@ -8,6 +8,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
@@ -21,14 +22,22 @@ from asistente.connectors.registry import (
     Account,
     ConnectorSpec,
     GoogleOAuth,
+    ServerManagedOAuth,
     ZoneViolation,
     check_zone,
 )
+from asistente.connectors.sealed_home import SealedHome
 from asistente.settings import Settings, Zone
 
 log = logging.getLogger(__name__)
 
 State = Literal["ok", "error", "disabled"]
+
+
+class SessionMissing(Exception):
+    """El conector necesita un inicio de sesión que aún no se hizo."""
+
+
 STARTUP_TIMEOUT_S = 90  # npx puede descargar el paquete la primera vez
 
 
@@ -84,7 +93,20 @@ def google_auth_for(spec: ConnectorSpec, account: Account, settings: Settings) -
     return GoogleAccountAuth(settings.secrets_dir, account.id, spec.auth.scopes, key)
 
 
-async def _connection(spec: ConnectorSpec, account: Account | None, settings: Settings) -> dict:
+def sealed_home_for(spec: ConnectorSpec, settings: Settings) -> SealedHome | None:
+    auth = spec.auth
+    if not isinstance(auth, ServerManagedOAuth) or not auth.bundle or not auth.home_subdir:
+        return None
+    key = settings.google_token_key.get_secret_value() if settings.google_token_key else None
+    return SealedHome(settings.secrets_dir / auth.bundle, auth.home_subdir, key)
+
+
+async def _connection(
+    spec: ConnectorSpec,
+    account: Account | None,
+    settings: Settings,
+    home: Path | None = None,
+) -> dict:
     if spec.transport == "stdio":
         if not spec.command:
             raise ValueError(f"El conector '{spec.name}' usa stdio y no define command.")
@@ -93,7 +115,11 @@ async def _connection(spec: ConnectorSpec, account: Account | None, settings: Se
             "transport": "stdio",
             "command": spec.command,
             "args": args,
-            "env": server_env(spec, settings),
+            "env": {
+                **spec.env,
+                **server_env(spec, settings),
+                **({"HOME": str(home)} if home else {}),
+            },
         }
     if not spec.url:
         raise ValueError(f"El conector '{spec.name}' usa http y no define url.")
@@ -159,7 +185,13 @@ class ConnectorManager:
                     continue
                 try:
                     await asyncio.wait_for(self._start_one(spec, account), STARTUP_TIMEOUT_S)
-                except (MissingCredential, ZoneViolation, GoogleAuthError, ValueError) as exc:
+                except (
+                    MissingCredential,
+                    SessionMissing,
+                    ZoneViolation,
+                    GoogleAuthError,
+                    ValueError,
+                ) as exc:
                     self.status[name] = ConnectorStatus(name, "error", str(exc))
                 except TimeoutError:
                     msg = f"no respondió en {STARTUP_TIMEOUT_S} s"
@@ -181,7 +213,17 @@ class ConnectorManager:
             self.natives[name] = native
             all_tools = list(native.tools)
         else:
-            client = MultiServerMCPClient({name: await _connection(spec, account, self._settings)})
+            home = sealed_home_for(spec, self._settings)
+            if home is not None:
+                if not home.exists():
+                    raise SessionMissing(
+                        f"Sin sesión de {spec.name}. Ejecuta: uv run asistente login {spec.name}"
+                    )
+                home.open()
+                self._stack.push_async_callback(home.aclose)
+                home.watch()
+            conn = await _connection(spec, account, self._settings, home.home if home else None)
+            client = MultiServerMCPClient({name: conn})
             async with AsyncExitStack() as local:
                 session = await local.enter_async_context(client.session(name))
                 all_tools = await load_mcp_tools(session, server_name=name)

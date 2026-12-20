@@ -17,7 +17,7 @@ from asistente.db import Database
 from asistente.knowledge.chunk import chunk_text
 
 ROOT = "conocimiento"
-SOURCES = ("conocimiento", "correo", "tars", "monday")
+SOURCES = ("conocimiento", "correo", "tars", "monday", "plaud")
 MIN_SCORE = 0.45
 KEYWORD_WEIGHT = 0.25  # peso de las coincidencias literales frente a la similitud semántica
 PER_DOC = 3  # máximo de fragmentos por documento en un resultado

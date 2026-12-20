@@ -291,8 +291,12 @@ def login(
     account: str = typer.Option(None, "--account", "-a", help="Cuenta de Google (calendar)"),
 ) -> None:
     """Inicia sesión OAuth de un conector (una vez por cuenta de Google)."""
+    if connector == "plaud":
+        _login_plaud()
+        return
     if connector != "calendar":
-        _pending("H3")
+        typer.echo("Conectores con inicio de sesión: calendar | plaud")
+        raise typer.Exit(1)
     from asistente.connectors.google_oauth import GoogleAuthError
     from asistente.connectors.loader import google_auth_for
     from asistente.connectors.registry import load_registry
@@ -322,6 +326,41 @@ def login(
         typer.echo(typer.style(f"✗ {exc}", fg="red"))
         raise typer.Exit(1) from None
     typer.echo(typer.style(f"✓ Sesión guardada para {email} ({auth.token_file}).", fg="green"))
+
+
+def _login_plaud() -> None:
+    """Corre `plaud-mcp login` con un HOME temporal y sella la sesión en secrets/plaud.json."""
+    import tempfile
+
+    from asistente.connectors.loader import sealed_home_for
+    from asistente.connectors.registry import load_registry
+
+    settings = Settings()
+    spec = next((s for s in load_registry(settings.config_dir) if s.name == "plaud"), None)
+    store = sealed_home_for(spec, settings) if spec else None
+    if spec is None or store is None or not spec.command:
+        typer.echo("Plaud no está configurado en config/connectors.yaml.")
+        raise typer.Exit(1)
+    if not settings.google_token_key:
+        typer.echo("Falta GOOGLE_TOKEN_KEY en el Llavero: la sesión no se guardaría cifrada.")
+        raise typer.Exit(1)
+    if not sys.stdin.isatty():
+        typer.echo("Ejecuta este comando en una Terminal interactiva (Plaud pide confirmar).")
+        raise typer.Exit(1)
+    with tempfile.TemporaryDirectory(prefix="plaud-login-") as tmp:
+        os.chmod(tmp, 0o700)
+        env = {**os.environ, **spec.env, "HOME": tmp}
+        typer.echo("Se abrirá el navegador para entrar a Plaud. Al volver, escribe 'yes'.")
+        code = subprocess.call([spec.command, "login"], env=env)
+        if code != 0:
+            typer.echo(typer.style("✗ El inicio de sesión de Plaud no terminó.", fg="red"))
+            raise typer.Exit(1)
+        saved = store.seal_from(Path(tmp))
+    if not saved:
+        typer.echo(typer.style("✗ Plaud no guardó ninguna sesión.", fg="red"))
+        raise typer.Exit(1)
+    typer.echo(typer.style(f"✓ Sesión de Plaud sellada en {store.bundle}.", fg="green"))
+    typer.echo("Reinicia el asistente: uv run asistente up")
 
 
 secrets_app = typer.Typer(help="Secretos en el Llavero de macOS (11.1).", no_args_is_help=True)

@@ -2,7 +2,7 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: **H0** y **H1** cerrados; **H2** (Google Calendar, dos cuentas) y **aprobaciones + escritura en Asignaciones** en revisión. Siguiente: Plaud.
+> Estado: H0–H4c cerrados; **H5** (Plaud + índice de reuniones enlazado a la agenda) en revisión. Siguiente: H6 (supervisor multi-agente, tareas largas y sandbox).
 
 ## Requisitos
 
@@ -126,6 +126,12 @@ Los **embeddings son locales**: Qwen3-Embedding-0.6B en un segundo llama-server 
 - Lo tuyo se guarda solo. Lo que menciona a terceros o sale de correos y tareas espera tu aprobación.
 - Todo se ve, se corrige y se borra en el panel **Memoria** de la barra lateral.
 - "Recuerda que…" guarda algo explícitamente; "olvida…" lo borra (con aprobación).
+
+**Reuniones (Plaud):**
+- Conecta Plaud una vez, en tu Terminal: `uv run asistente login plaud` (abre el navegador; al volver escribe `yes`). La sesión queda cifrada en `secrets/plaud.json`; nada queda en `~/.plaud`.
+- Cada 15 minutos se indexan las grabaciones de los últimos 90 días: resumen de Plaud, compromisos y pendientes, enlazados al evento de tu agenda.
+- Pregunta: "resume la reunión de ayer con el proveedor", "prepárame la reunión de las 3", "¿qué compromisos de las reuniones de esta semana no tienen tarea en Monday?".
+- Los participantes que detecta Plaud pueden estar incompletos; el asistente usa los invitados del evento como referencia.
 
 **Documentos estratégicos:** pon planes, proyectos y otros documentos (pdf, docx, xlsx, md, txt) en `data/conocimiento/`. Esa carpeta no va a git y se indexa para la búsqueda semántica (H4c).
 

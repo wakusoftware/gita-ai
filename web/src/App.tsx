@@ -781,6 +781,7 @@ const SOURCE_NAMES: Record<string, string> = {
   correo: "Correo (90 días)",
   tars: "Archivos de tars",
   monday: "Monday",
+  plaud: "Reuniones (Plaud)",
 };
 
 function KnowledgeRows() {

@@ -42,6 +42,7 @@ DEFAULTS = {
     "correo": {"days": 90, "every_min": 30},
     "tars": {"every_min": 30},
     "monday": {"every_min": 30},
+    "plaud": {"days": 90, "every_min": 15},
 }
 
 
@@ -72,6 +73,7 @@ class KnowledgeIndexer:
     carbonio: object | None = None  # CarbonioConnector
     monday: MondayReader | None = None
     boards: list = field(default_factory=list)
+    meetings: object | None = None  # MeetingSync (H5)
     state: dict[str, SourceState] = field(default_factory=dict)
     _task: asyncio.Task | None = None
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -92,6 +94,8 @@ class KnowledgeIndexer:
             return self.carbonio is not None
         if name == "monday":
             return self.monday is not None
+        if name == "plaud":
+            return self.meetings is not None
         return True
 
     # --- ciclo ------------------------------------------------------------------
@@ -211,6 +215,18 @@ class KnowledgeIndexer:
             return docs[doc_id]
 
         await self._sync(st, "monday", current, load)
+
+    async def _index_plaud(self, st: SourceState) -> None:
+        self.meetings.days = self.config["plaud"].days
+
+        def progress(text: str) -> None:
+            st.progreso = text
+
+        result = await self.meetings.run(progress)
+        st.nuevos, st.borrados = result.nuevos, result.borrados
+        if result.en_proceso:
+            st.progreso = None
+            log.info("Plaud: %d grabaciones aún en proceso", result.en_proceso)
 
     async def status(self) -> dict:
         stats = await self.index.stats()

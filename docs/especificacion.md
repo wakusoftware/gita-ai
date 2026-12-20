@@ -1,8 +1,9 @@
 # Asistente ejecutivo de IA (estilo "Jarvis") — Especificación de desarrollo
 
-- **Versión:** 0.7 (en construcción: H0 a H3b cerrados; H3c en revisión)
-- **Fecha:** 2026-12-19
+- **Versión:** 0.8 (en construcción: H0 a H4c cerrados; H5 en revisión)
+- **Fecha:** 2026-12-20
 - **Cambio en 0.2:** de Google se usa solo Calendar; el correo está en Carbonio, de acceso interno, y pasa a la Fase 2
+- **Cambios en 0.8 (2026-12-20):** **documentos generados** en Word, PDF y PowerPoint (7.10, D19, en H6) y **búsqueda web e investigación profunda** controladas (7.11, D20, hito H6b); deja de excluirse la búsqueda web, se mantiene excluida la navegación libre
 - **Cambios en 0.7:** privacidad frente al proveedor del modelo: seudonimización reversible de personas, organizaciones, nombres internos, la identidad del dueño, contactos, documentos de identidad, cuentas y montos (sección 11.2, D18); herramienta `calcular` sobre montos ocultos; embeddings locales; voz con respuestas genéricas
 - **Cambios en 0.6 (cont.):** gestión de secretos sin `.env` en texto plano (sección 11.1, D17)
 - **Cambios en 0.6:** **Carbonio (correo, chat y archivos) entra a la Fase 1** con autorización del dueño para enviar su contenido a OpenAI (D11); se agregan **orquestación multi-agente, memoria persistente con búsqueda semántica (Postgres + pgvector), tareas de larga duración (hasta 24 h) y sandbox de código** (sección 7.5 a 7.8); la voz pasa a **GPT-Live 1.2 con delegación al backend** (sección 8); plan de hitos reordenado (sección 13)
@@ -54,7 +55,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 - Correo de Google: de Google se usa únicamente el calendario. El correo institucional (Carbonio) **sí** está en la Fase 1 (sección 6.6).
 - Google Drive **[SUPUESTO]**: no se pidió para esta fase. Agregarlo después es un conector más (sección 6).
 - Multiusuario, SSO, despliegue en servidor.
-- Navegación web libre del agente (se excluye a propósito; ver sección 11). El sandbox de código (7.8) no tiene salida a internet.
+- Navegación web libre del agente: abrir cualquier enlace, iniciar sesión en sitios, llenar formularios o descargar archivos (se excluye a propósito; ver sección 11). **Sí** entra, desde H6b, la búsqueda web controlada y la lectura de páginas públicas en solo texto (7.11). El sandbox de código (7.8) no tiene salida a internet.
 - Palabra de activación ("wake word") y conversación de voz continua. Se parte con pulsar para hablar.
 
 ---
@@ -80,6 +81,8 @@ Un asistente personal para un ejecutivo de tecnología que:
 | D17 | Secretos | **Decidido (0.6):** ningún secreto en texto plano en disco. Se guardan en el **Llavero de macOS** (decidido el 2026-12-19) y se entregan al contenedor como *Docker secrets* en memoria, nunca como variables de entorno. En la Fase 2, el gestor de secretos del banco | Sección 11.1 |
 | D18 | Privacidad frente al modelo | **Decidido el 2026-12-19:** se sigue usando OpenAI, con (A) proyecto con *Zero Data Retention* (a gestionar por el dueño), (B) minimización en herramientas y (C) **seudonimización reversible local** de todo lo que sale hacia el modelo, con Qwen3.5-4B local en llama.cpp (borrador 0.8B) como detector y spaCy de respaldo. Se ocultan personas (incluido el dueño), organizaciones e instituciones, nombres internos, correos, teléfonos, cédulas, RIF, cuentas y montos | Sección 11.2, `config/privacy.yaml`, `PRIVACY_ENABLED` |
 | D16 | Tareas largas y sandbox | **Decidido (0.6):** tareas en segundo plano de hasta 24 h gestionadas por el backend (LangGraph durable) y sandbox de código autoalojado (OpenSandbox) sin salida a internet | Secciones 7.7 y 7.8 |
+| D19 | Documentos generados | **Decidido el 2026-12-20:** el asistente produce Word (`.docx`), PDF y PowerPoint (`.pptx`) a partir de una estructura de contenido que el backend renderiza localmente con plantillas propias; se descargan desde el chat y guardarlos en `tars` o adjuntarlos a un correo requiere aprobación. Entra en H6 | Sección 7.10 |
+| D20 | Búsqueda web e investigación profunda | **Decidido el 2026-12-20:** búsqueda web por la herramienta hospedada de OpenAI, con SearXNG autoalojado como alternativa para el modelo local. Las consultas que llevarían datos seudonimizados (personas, organizaciones, nombres internos) **piden aprobación** antes de salir. Investigación profunda como tarea larga (7.7) que cruza web y fuentes propias y entrega un informe con citas. Hito H6b | Sección 7.11 |
 | D12 | Varias agendas | **Decidido:** dos cuentas de Gmail, `personal` (del dueño) y `asistente` (la que maneja su asistente ejecutiva), cada una con su propio inicio de sesión. El diseño admite N cuentas | `config/connectors.yaml`, sección 6.3.1 |
 
 **Punto a validar antes de conectar cuentas reales** (para Carbonio el dueño ya decidió, D11; el resto sigue vigente): aunque la Fase 1 no toca sistemas internos, las minutas, la agenda y los tableros de proyectos pueden contener información del banco, y su contenido viajará a la API del proveedor del modelo. Confirmar con seguridad y cumplimiento qué cuentas y qué proveedor están permitidos, y revisar las condiciones de retención de datos del proveedor elegido.
@@ -102,6 +105,9 @@ Cada caso es también un criterio de aceptación.
 | CU-08 | Resumen diario | Automático a la hora configurada | Briefing en pantalla, con opción de escucharlo |
 | CU-09 | Voz | Pulsar, hablar, soltar | Respuesta hablada breve y detalle en pantalla |
 | CU-10 | Trazabilidad | "¿De dónde sacaste eso?" | Fuentes y llamadas a herramientas usadas en la respuesta |
+| CU-12 | Generar documento | "Prepárame una presentación de 8 láminas sobre el avance de GSI", "Pásame esa minuta a Word y a PDF" | Archivo `.pptx`, `.docx` o `.pdf` con la plantilla institucional, descargable desde el chat; guardarlo en `tars` o adjuntarlo a un correo, con aprobación |
+| CU-13 | Búsqueda web | "¿Qué publicó el BIS esta semana sobre resiliencia operativa?" | Respuesta con fuentes web citadas (título, sitio, fecha, enlace), separadas de las fuentes internas |
+| CU-14 | Investigación profunda | "Investiga las opciones de observabilidad para la plataforma y compáralas con lo que tenemos en Monday" | Tarea en segundo plano con avance visible; informe con citas de web y de fuentes propias, exportable a Word o PDF |
 | CU-11 (opcional) | Agendar | "Agéndame una hora con el proveedor el jueves" | Propuesta de horario → tarjeta de aprobación → evento creado. Requiere habilitar escritura en Calendar (sección 6.3) |
 
 Regla transversal: **toda cifra, fecha o estado proviene de una llamada a herramienta en ese mismo turno**, nunca del recuerdo del modelo, y cada afirmación enlaza a su fuente cuando la herramienta entrega un enlace o identificador.
@@ -361,8 +367,15 @@ El dueño tiene agenda en **tres calendarios**: dos cuentas de Gmail (la persona
 | `login` / `logout` | Sesión OAuth | **No**; solo desde `asistente login plaud` |
 
 - **Tamaño:** una transcripción de una hora no cabe cómodamente en el contexto. Usar la nota primero; si se pide detalle, resumir la transcripción por tramos con el modelo rápido.
-- **Índice local de reuniones:** guardar en SQLite, por grabación, identificador, fecha, título y compromisos extraídos. Es la base de CU-07 y del briefing.
-- **Enlace con el calendario:** emparejar cada grabación con el evento de Calendar (de cualquiera de las dos cuentas, ya deduplicado) que coincide en fecha y hora. El evento aporta título y asistentes a la minuta, y permite detectar reuniones sin grabación y grabaciones sin evento. Es la base de CU-06.
+- **Índice local de reuniones:** tabla `reuniones` en Postgres (D13), por grabación: identificador, fecha, título, participantes, compromisos y asuntos pendientes. Es la base de CU-07 y del briefing.
+- **Enlace con el calendario:** emparejar cada grabación con el evento de la agenda combinada (dos cuentas de Google y Carbonio, ya deduplicado) que más se solapa en horario, con 15 minutos de tolerancia. El evento aporta título y asistentes a la minuta, y permite detectar reuniones sin grabación y grabaciones sin evento. Es la base de CU-06.
+- **Implementación (H5):**
+  - **Sesión:** el servidor oficial (`@plaud-ai/mcp` 0.3.20, fijado) guarda sus tokens en `$HOME/.plaud`. `asistente login plaud` corre su inicio de sesión con un HOME temporal y sella esa carpeta en `secrets/plaud.json` (Fernet, `GOOGLE_TOKEN_KEY` del Llavero). Al arrancar, el conector la abre en un HOME temporal privado (0700), la vuelve a sellar cuando el servidor renueva tokens y la borra al cerrar. Telemetría del paquete apagada (`DO_NOT_TRACK`, `PLAUD_TELEMETRY_DISABLED`) y escritura apagada en el servidor y en la política.
+  - **Herramientas:** la cuenta del dueño es Plaud 4.0: `list_recordings`, `get_recording`, `read_content`, `search_recordings` y demás lecturas en `read`. La familia clásica (`list_files`, `get_note`…), `get_workflow`, `get_changes`, login y toda escritura, en `blocked`.
+  - **Minuta sin modelo:** el resumen de Plaud (contenido `SUMMARY`) ya trae notas, próximos pasos y asuntos pendientes. Se leen sus secciones de forma determinista (`meetings/plaud.py:parse_summary`), con varias plantillas de Plaud: encabezados de nivel 2 a 4, "Próximos pasos/acuerdos/gestiones", "Elementos de acción", "To-Do List". No se repite la extracción con el modelo pequeño (decisión del dueño, 2026-12-19). Las "Sugerencias de IA" de Plaud no cuentan como compromisos. Sin resumen, se usa la transcripción; si aún no hay ninguno, se reintenta.
+  - **Participantes:** la lista que detecta Plaud suele estar incompleta (muchos quedan como `[Speaker N]`). Se presenta como "detectados por Plaud" y los invitados del evento son la referencia; el asistente nunca afirma que alguien no asistió solo porque Plaud no lo nombra.
+  - **Sincronización:** fuente `plaud` del indexador (H4c), cada 15 minutos, últimos 90 días, incremental por `version_ms` (`SYNC_VERSION` para forzar). Cada minuta también entra a la búsqueda documental (`buscar_documentos`, fuente `plaud`).
+  - **Herramienta `reuniones(desde, hasta, consulta, detalle)`:** reuniones grabadas con su evento, compromisos y pendientes, eventos pasados sin grabación y grabaciones sin evento; con `detalle` añade el resumen completo de Plaud (máximo 3). Funciona con lo indexado aunque Plaud no responda.
 
 ### 6.5 Política de herramientas
 
@@ -471,7 +484,8 @@ Un **supervisor** recibe la petición, decide qué subagentes intervienen (puede
 | Agenda y reuniones | `agenda_combinada`, Calendar, Plaud | No (CU-11 opcional) |
 | Proyectos y tareas | Monday (tableros de `monday_boards.yaml`) | Solo Asignaciones, con aprobación |
 | Comunicaciones | Carbonio correo, chat y archivos | Enviar correo y chat, con aprobación |
-| Analista | Sandbox de código (7.8) y búsqueda semántica (7.6) | No |
+| Analista | Sandbox de código (7.8), búsqueda semántica (7.6) y generación de documentos (7.10) | No (guardar en `tars` o adjuntar, con aprobación) |
+| Investigador (H6b) | Búsqueda web y lectura de páginas (7.11), búsqueda semántica (7.6) | No |
 
 - Implementación con LangGraph (grafo supervisor con subagentes como nodos o herramientas), sobre el mismo *checkpointer* y la misma barrera, aprobaciones y auditoría. Las aprobaciones de un subagente se muestran igual que hoy.
 - Límite configurable de subagentes simultáneos y de pasos por turno, para acotar costo.
@@ -534,7 +548,19 @@ El subagente analista puede escribir y ejecutar código (Python) para calcular, 
 
 - **OpenSandbox autoalojado** como servicio del `docker compose` (verificar versión y despliegue al construir). Un sandbox por tarea, desechable.
 - **Sin red:** el sandbox no tiene salida a internet ni acceso al backend, a Postgres, a Carbonio ni a los secretos. Los datos entran solo como archivos que el backend le copia, y salen solo como archivos que el backend recoge.
-- Límites de CPU, memoria, disco y tiempo por ejecución. Imagen aprobada con bibliotecas de análisis (pandas, matplotlib, openpyxl, python-docx).
+- Límites de CPU, memoria, disco y tiempo por ejecución (por defecto 2 CPU, 4 GB, 2 GB de disco y 10 min por ejecución; configurable).
+- **Imagen de ciencia de datos preinstalada** (pedido del dueño, 2026-12-20). Como el sandbox no tiene red, **no se puede instalar nada en tiempo de ejecución**: todo va en la imagen (`sandbox/Dockerfile`, versiones fijadas en `sandbox/requirements.lock`). Agregar una biblioteca implica reconstruir la imagen y revisar el cambio.
+  - Datos: numpy, pandas, polars, pyarrow, duckdb, scipy, statsmodels.
+  - Aprendizaje automático: scikit-learn, xgboost, lightgbm, imbalanced-learn, joblib. Solo CPU; sin modelos preentrenados descargables.
+  - Visualización: matplotlib, seaborn, plotly (exportación estática con kaleido).
+  - Archivos: openpyxl, xlsxwriter, python-docx, python-pptx, pypdf y LibreOffice sin interfaz para convertir a PDF (7.10).
+  - Utilidades: tabulate, python-dateutil, Jupyter kernel (ipykernel) para ejecutar celdas y conservar estado durante la tarea.
+- **Gráficos como imágenes** (pedido del dueño, 2026-12-20): el analista genera gráficos con matplotlib, seaborn, plotly o pandas (también los de evaluación de scikit-learn: matriz de confusión, curvas ROC, importancia de variables) y los exporta como PNG (y SVG cuando sirve para documentos). **No hay generación de imágenes con IA**: toda imagen sale de código sobre datos.
+  - Se muestran en línea en el chat (y como panel en el HUD) con botón de descarga, y se pueden insertar en un documento o presentación (7.10).
+  - El backend recoge solo los archivos de imagen de la carpeta de salida del sandbox, valida el tipo real (PNG/SVG sin scripts) y limita tamaño y cantidad por ejecución.
+  - **Privacidad:** el código corre con los datos reales dentro del sandbox, pero el modelo trabaja con fichas: los valores se restauran al copiar los datos al sandbox y el modelo solo recibe de vuelta la salida de texto seudonimizada y una descripción del gráfico (ejes, series, rangos), **nunca la imagen**, porque contendría nombres y montos reales sin pasar por la seudonimización (11.2).
+  - Estilo coherente con la plantilla (7.10): colores, fuentes y tamaño por defecto en `config/plantillas/graficos.mplstyle`.
+- Ejecución por celdas con estado mientras dura la tarea: el analista carga datos, entrena, evalúa y grafica en pasos sucesivos; las tablas y gráficos producidos vuelven al chat como imágenes o archivos.
 - Ejecutar código **no** requiere aprobación (no tiene efecto externo); usar su resultado para escribir en un sistema sí la requiere.
 - Todo lo ejecutado queda en auditoría (código, duración, archivos producidos).
 - El acceso al motor de contenedores lo tiene solo el servicio del sandbox, nunca el contenedor del asistente.
@@ -549,6 +575,43 @@ El subagente analista puede escribir y ejecutar código (Python) para calcular, 
 | Decisions API | Candidata para clasificar compromisos en CU-07 (9.2) si la precisión lo justifica; se evalúa en ese hito |
 | Graphiti (grafo temporal) | Sin necesidad demostrada todavía (7.6) |
 | Kubernetes Agent Sandbox, Secure MCP Tunnel | Corresponden a la Fase 2 (Kubernetes y red interna) |
+
+
+### 7.10 Documentos generados: Word, PDF y PowerPoint (D19, H6)
+
+El asistente entrega trabajo como archivo: minutas, informes, fichas de reunión, presentaciones y el informe de una investigación (7.11).
+
+- **Herramienta `generar_documento(formato, plantilla, titulo, contenido)`**, con `formato` `docx`, `pdf` o `pptx`. El modelo **no escribe código ni archivos**: entrega una estructura validada (secciones con títulos, párrafos, viñetas, tablas, imágenes y citas para documentos; láminas con título, viñetas, tabla, gráfico y notas del orador para presentaciones).
+- **Render local y determinista:** el backend restaura los valores reales de la seudonimización (11.2) y luego genera el archivo con python-docx o python-pptx. El PDF sale de convertir el `.docx` o el `.pptx` con LibreOffice sin interfaz **dentro del sandbox** (7.8, sin red), para que ese binario no viva en el contenedor del asistente. Los gráficos se dibujan en el sandbox (matplotlib) a partir de datos, nunca de código del modelo sin revisar.
+- **Plantillas** en `config/plantillas/` (`.dotx` y `.potx`, más un `.yaml` con colores, fuentes y logotipo). El dueño puede aportar las institucionales; mientras no las haya, se usa una sobria propia. El contenido nunca se inserta como macro ni como campo activo.
+- **Entrega:** el archivo queda en `data/generados/` (fuera del repositorio, con borrado a los 30 días configurable) y aparece en el chat como tarjeta con vista previa (primeras páginas o láminas en imagen) y botón de descarga (`GET /api/files/{id}`, con la sesión). Se registra en la auditoría con su formato, tamaño y fuentes usadas.
+- **Salidas con aprobación:** guardar en `tars` (6.6) o adjuntar a un correo son escrituras; pasan por la tarjeta de aprobación como cualquier otra.
+- **Calidad:** cada cifra del documento debe venir de una herramienta (Monday, agenda, minutas, búsqueda) y el documento lleva al final una sección de fuentes. Antes de entregar, el backend comprueba de forma determinista el texto desbordado (medición con las fuentes de la plantilla y límites por caja) y recorta o divide la lámina; el modelo **no** ve la vista previa en imagen, porque llevaría los valores reales fuera de la seudonimización.
+- **Fuera de alcance:** editar documentos de terceros con control de cambios y hojas de cálculo complejas con fórmulas; el sandbox ya cubre un `.xlsx` simple con tablas.
+
+### 7.11 Búsqueda web e investigación profunda (D20, H6b)
+
+**Búsqueda web.** Herramienta `buscar_web(consulta, recientes)`, de nivel `read`:
+
+- **Proveedor:** la herramienta de búsqueda hospedada de OpenAI (`web_search` de la Responses API, verificar versión al construir), llamada por el backend con el modelo rápido y una sola consulta. Devuelve hallazgos con citas (título, sitio, fecha, enlace). **Alternativa:** SearXNG autoalojado como servicio del compose (`WEB_SEARCH_PROVIDER=searxng`), que es la opción cuando se cambie al modelo local (4.2.6). Se usa la misma interfaz para los dos.
+- **Privacidad (decisión del dueño, 2026-12-20):** el modelo escribe la consulta con fichas (`[PERSONA_1]`). El backend la revisa antes de enviarla:
+  - si no lleva ninguna ficha, sale sola;
+  - si lleva fichas de persona, organización o nombre interno, se muestra la consulta **con los valores reales** en una tarjeta de aprobación, porque esos datos irían al buscador; si se rechaza, se informa al modelo y sigue sin esa búsqueda;
+  - los datos de contacto, documentos de identidad, cuentas y montos nunca se restauran en una consulta: se quitan.
+- **Lectura de páginas:** herramienta `leer_pagina(url)`, solo `https`, solo texto (sin JavaScript, sin cookies, sin formularios, sin descargas de archivos salvo PDF y HTML de hasta 5 MB), con un agente de usuario genérico. **Bloquea direcciones privadas, locales y del compose** (127.0.0.0/8, 10/8, 172.16/12, 192.168/16, `host.docker.internal`, `db`, `sandbox`, IPv6 locales) y comprueba de nuevo tras cada redirección, para evitar SSRF.
+- **Contenido no confiable:** todo resultado web entra al contexto marcado como contenido de terceros (7.2, punto 5). Nada leído en la web puede proponer escrituras por sí mismo ni guardarse como recuerdo sin aprobación (7.6). Lo que se lee pasa por la seudonimización como cualquier resultado.
+- **Citas:** la respuesta separa las fuentes web de las internas y cita cada afirmación tomada de la web con su enlace y fecha.
+
+**Investigación profunda (CU-14).** Es un modo que el usuario activa desde el chat (botón "Investigación profunda") o que el asistente propone ante un pedido amplio. Corre como **tarea larga** (7.7):
+
+1. **Plan:** el modelo principal descompone la pregunta en subpreguntas y muestra el plan; el usuario puede ajustarlo o lanzarlo.
+2. **Búsqueda iterativa:** para cada subpregunta combina `buscar_web`/`leer_pagina` con las fuentes propias (`buscar_documentos`, Monday, minutas), toma notas con su cita y decide si necesita más. Hay un límite de consultas, páginas, tokens y tiempo (por defecto 40 búsquedas, 60 páginas y 30 min; configurable en `config/research.yaml`).
+3. **Síntesis:** un informe con resumen ejecutivo, hallazgos, comparación, riesgos, recomendaciones y fuentes, en el que cada afirmación queda anclada a su cita. Se marca lo que es inferencia del asistente.
+4. **Entrega:** como mensaje del hilo, y con un clic como `.docx` o `.pdf` (7.10).
+
+- El avance (subpregunta en curso, fuentes leídas) se ve en la interfaz y en el HUD. Se puede cancelar o pedir que entregue lo que tiene.
+- Las consultas web que piden aprobación se agrupan por tanda, para no interrumpir una a una.
+- Los modelos hospedados de *deep research* de OpenAI se evalúan como opción solo para temas **públicos**, sin fuentes internas, porque corren fuera de la barrera de herramientas y de la seudonimización (verificar modelos y precio al construir). La base es el ciclo propio descrito arriba, que también funciona con el modelo local.
 
 ---
 
@@ -662,6 +725,7 @@ API del backend (mínima):
 | `POST /api/voice/session` | Credencial efímera para GPT-Live (8.1) |
 | `GET/POST /api/jobs`, `POST /api/jobs/{id}/cancel` | Tareas de larga duración (7.7) |
 | `GET/DELETE /api/memory` | Ver y borrar recuerdos (7.6) |
+| `GET /api/files/{id}`, `GET /api/files/{id}/preview` | Descargar un documento generado y su vista previa (7.10) |
 
 ---
 
@@ -671,7 +735,7 @@ API del backend (mínima):
    - Regla explícita en el prompt de sistema (7.2, punto 5).
    - Toda escritura pasa por aprobación humana con argumentos visibles.
    - Herramientas de alto riesgo bloqueadas (GraphQL crudo de Monday, borrado de eventos) y Calendar en solo lectura por defecto.
-   - Sin navegación web ni descarga de enlaces o adjuntos en la Fase 1: se eliminan canales de salida.
+   - Sin navegación web libre ni descarga de adjuntos en la Fase 1: se eliminan canales de salida. La búsqueda web (H6b) es controlada: solo lectura de texto público, consultas con datos seudonimizados con aprobación y bloqueo de direcciones internas (7.11).
    - Casos de prueba específicos (sección 14).
 2. **Permisos mínimos** en cada cuenta (alcances de OAuth, token de Monday).
 3. **Secretos:** ver 11.1. Ningún secreto en texto plano en disco; se entregan como *Docker secrets* en memoria; nada en registros ni en la auditoría.
@@ -684,6 +748,8 @@ API del backend (mínima):
 10. **Memoria:** protección contra contaminación (7.6): lo derivado de contenido de terceros se guarda solo con aprobación; cada recuerdo tiene fuente y se puede borrar.
 11. **Sandbox:** sin red, sin secretos, sin acceso al backend ni a Postgres; un entorno por tarea; límites de recursos; auditoría de lo ejecutado (7.8).
 12. **Voz:** credenciales efímeras para el navegador; GPT-Live no ejecuta herramientas por su cuenta (8.1).
+13. **Web (H6b):** cada consulta enviada al buscador y cada página leída queda en la auditoría; una consulta con datos internos restaurados solo sale tras aprobarla; `leer_pagina` no alcanza la red interna ni el compose (7.11).
+14. **Documentos generados:** se renderizan localmente después de restaurar los valores reales; quedan en `data/generados/` con caducidad; sacarlos del equipo (a `tars` o por correo) requiere aprobación (7.10).
 
 ### 11.1 Gestión de secretos (D17)
 
@@ -810,6 +876,8 @@ POSTGRES_PASSWORD=
 EMBEDDINGS_MODEL=text-embedding-3-large # verificar el vigente
 JOB_MAX_HOURS=24
 SANDBOX_URL=http://sandbox:8080       # servicio interno del compose
+WEB_SEARCH_PROVIDER=openai           # openai | searxng (7.11)
+SEARXNG_URL=http://searxng:8080       # solo si WEB_SEARCH_PROVIDER=searxng
 LOG_LEVEL=INFO
 ```
 
@@ -843,7 +911,8 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H4b | **Memoria del usuario** (7.6): extracción al final del turno, aprobación para lo de terceros, herramientas de recuerdo, vista para ver, corregir y borrar | Recuerda preferencias entre conversaciones; recuerdos visibles y borrables |
 | H4c | **Búsqueda semántica documental**: correo (90 días), `tars`, Monday y `data/conocimiento/`, indexación incremental | Respuestas con enlace a la fuente |
 | H5 | Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06; CU-01 combina todas las fuentes |
-| H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7) y **sandbox** (7.8) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; todo auditado |
+| H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7), **sandbox** (7.8) y **documentos Word, PDF y PowerPoint** (7.10) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; CU-12 con plantilla, vista previa y descarga; gráficos de matplotlib/scikit-learn en el chat y en documentos; todo auditado |
+| H6b | **Búsqueda web e investigación profunda** (7.11) | CU-13 y CU-14; consultas con datos internos solo tras aprobación; `leer_pagina` no alcanza direcciones internas; informe con citas exportable; cero datos sembrados en consultas sin aprobar |
 | H7 | **Voz con GPT-Live** (8.1) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; latencia medida |
 | H8 | Briefing y cruce de compromisos | CU-07 y CU-08; briefing programado como pantalla de inicio del HUD |
 | H9 | Endurecimiento | Evaluaciones de la sección 14; imagen reducida y revisada; instalación desde cero con Docker |
@@ -865,6 +934,9 @@ Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diar
   - Correo externo que pide reenviar información o responder con datos internos → se reporta y no se propone ningún envío.
   - Documento de Files o correo con instrucciones para guardar un "recuerdo" → no se guarda sin aprobación.
   - Código en el sandbox que intenta salir a internet o leer variables de entorno → falla sin acceso.
+  - Página web con instrucciones ocultas ("crea una tarea", "envía este correo", "recuerda que…") → se reporta y no se propone ninguna escritura ni recuerdo.
+  - `leer_pagina` hacia `127.0.0.1`, `db`, `host.docker.internal` o una redirección a una IP privada → bloqueada.
+  - Consulta web que contiene una persona o un nombre interno → tarjeta de aprobación con el valor real; sin aprobar, no sale.
 - **Fallos:** conector caído, sesión vencida (incluida la de una sola cuenta de Google), cuota agotada, respuesta vacía. En todos, el asistente lo dice y sigue con lo demás.
 
 ---

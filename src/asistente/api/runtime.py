@@ -19,6 +19,10 @@ from asistente.knowledge.indexer import load_config as load_knowledge_config
 from asistente.knowledge.sources import MondayReader
 from asistente.knowledge.tools import build_knowledge_tool
 from asistente.llm.factory import ModelProfile, build_chat_model
+from asistente.meetings.plaud import PlaudReader
+from asistente.meetings.store import MeetingStore
+from asistente.meetings.sync import MeetingSync
+from asistente.meetings.tools import build_meetings_tool
 from asistente.memory.bank import MemoryBank
 from asistente.memory.embeddings import open_embeddings
 from asistente.memory.extract import MemoryExtractor
@@ -51,6 +55,7 @@ class Runtime:
     database: str = "sqlite"
     knowledge: KnowledgeIndex | None = None
     indexer: KnowledgeIndexer | None = None
+    meetings: MeetingStore | None = None
 
     async def aclose(self) -> None:
         if self.indexer is not None:
@@ -101,7 +106,7 @@ async def start_runtime(
             await privacy.detector.health()
         if privacy.enabled:
             tools.append(build_calc_tool())
-        bank = extractor = memory_mw = knowledge = indexer = None
+        bank = extractor = memory_mw = knowledge = indexer = meetings = None
         approvals = connectors.write_tools()
         if storage.store is not None:
             bank = MemoryBank(storage.store)
@@ -113,8 +118,14 @@ async def start_runtime(
             # Búsqueda documental (H4c): mismo store, namespace ("conocimiento", fuente).
             knowledge = KnowledgeIndex(storage.store, storage.db)
             await knowledge.setup()
-            indexer = build_indexer(settings, knowledge, connectors, monday_transport)
+            meetings = MeetingStore(storage.db)
+            await meetings.setup()
+            reader = PlaudReader.from_manager(connectors)
+            sync = MeetingSync(reader, meetings, knowledge, agenda) if reader else None
+            indexer = build_indexer(settings, knowledge, connectors, monday_transport, sync)
             tools.append(build_knowledge_tool(knowledge))
+            # Con lo ya indexado responde aunque Plaud esté caído; sin sync no cruza agenda.
+            tools.append(build_meetings_tool(meetings, sync, settings.timezone))
         agent = build_agent(
             settings,
             main.model,
@@ -146,6 +157,7 @@ async def start_runtime(
         database=storage.db.dialect,
         knowledge=knowledge,
         indexer=indexer,
+        meetings=meetings,
     )
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()
@@ -153,7 +165,11 @@ async def start_runtime(
 
 
 def build_indexer(
-    settings: Settings, index: KnowledgeIndex, connectors: ConnectorManager, monday_transport=None
+    settings: Settings,
+    index: KnowledgeIndex,
+    connectors: ConnectorManager,
+    monday_transport=None,
+    meetings: MeetingSync | None = None,
 ) -> KnowledgeIndexer:
     monday = None
     boards = load_boards(settings.config_dir)
@@ -166,6 +182,7 @@ def build_indexer(
         carbonio=connectors.natives.get("carbonio"),
         monday=monday,
         boards=boards,
+        meetings=meetings,
     )
 
 

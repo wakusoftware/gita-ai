@@ -28,12 +28,19 @@ connectors:
       - { id: asistente, label: "Agenda gestionada por la asistente", calendars: [primary] }
 
   plaud:
-    enabled: false            # H3
+    enabled: true
     zone: external
     transport: stdio
+    # Servidor oficial (6.4), fijado en mcp/package-lock.json. Escritura apagada en el servidor
+    # (PLAUD_WRITE_TOOLS_ENABLED sin definir) y además bloqueada por la política.
     command: mcp/node_modules/.bin/plaud-mcp
     args: []
-    auth: { type: server_managed_oauth }
+    env:
+      DO_NOT_TRACK: "1"
+      PLAUD_TELEMETRY_DISABLED: "1"
+      LOG_LEVEL: warn
+    # La sesión OAuth (`asistente login plaud`) vive sellada en secrets/plaud.json.
+    auth: { type: server_managed_oauth, bundle: plaud.json, home_subdir: .plaud }
     policy: policies/plaud.yaml
 
   carbonio:
