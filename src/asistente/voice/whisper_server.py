@@ -32,12 +32,15 @@ class WhisperConfig:
     hilos: int = 4
     max_segundos: int = 120
     terminos: str = ""
+    acento_voz: str = ""  # acento de la respuesta hablada (8.2); vacío = el de speech.ACCENT
 
     @classmethod
     def load(cls, config_dir: Path) -> "WhisperConfig":
         path = config_dir / "voice.yaml"
         data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
-        d = data.get("dictado") or {}
+        d = dict(data.get("dictado") or {})
+        if (data.get("respuesta_hablada") or {}).get("acento"):
+            d["acento_voz"] = data["respuesta_hablada"]["acento"]
         fields = cls.__dataclass_fields__
         values = {k: v for k, v in d.items() if k in fields and v is not None}
         if "models_dir" in values:

@@ -400,3 +400,120 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
 @keyframes voice-dot { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .voice-orb i { animation: none !important; } }
 @media (max-width: 640px) { .voice-label { display: none; } }
+
+/* ===== Modo HUD (10.2) — diseño original ===== */
+.hud {
+  --hud-bg: #040a12; --hud-ink: #cfe9f5; --hud-dim: #6f8da0; --hud-line: rgba(95, 212, 255, 0.18);
+  --hud-accent: #5fd4ff; --hud-warm: #ffb547; --hud-red: #ff6b6b; --lvl: 0;
+  position: fixed; inset: 0; z-index: 100; color: var(--hud-ink); background:
+    radial-gradient(ellipse at 50% 45%, rgba(40, 110, 150, 0.22), transparent 60%), var(--hud-bg);
+  display: grid; gap: 18px; padding: 18px 24px 24px;
+  grid-template-columns: minmax(220px, 1fr) minmax(320px, 1.3fr) minmax(220px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) minmax(140px, 0.55fr);
+  grid-template-areas: "top top top" "agenda center commit" "detail detail detail";
+  font-family: ui-sans-serif, system-ui, sans-serif; overflow: hidden;
+}
+.hud-grid { position: absolute; inset: 0; pointer-events: none; opacity: 0.35;
+  background-image: linear-gradient(var(--hud-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hud-line) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: radial-gradient(ellipse at center, #000 30%, transparent 80%); }
+.hud-top { grid-area: top; display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; position: relative; font-size: 0.8em; letter-spacing: 0.12em; }
+.hud-brand { color: var(--hud-accent); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.hud-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hud-accent);
+  box-shadow: 0 0 10px var(--hud-accent); }
+.hud-clock { color: var(--hud-dim); letter-spacing: 0.06em; }
+.hud-clock::first-letter { text-transform: uppercase; }
+.hud-links { display: flex; align-items: center; gap: 10px; }
+.hud-links button, .hud-chip { font: inherit; letter-spacing: 0.06em; color: var(--hud-ink);
+  background: transparent; border: 1px solid var(--hud-line); border-radius: 4px; padding: 5px 10px; }
+.hud-links button { cursor: pointer; }
+.hud-links button:hover { border-color: var(--hud-accent); color: var(--hud-accent); }
+.hud-chip { color: var(--hud-dim); }
+
+.hud-panel { position: relative; min-height: 0; overflow: auto; padding: 14px 16px;
+  background: rgba(10, 30, 45, 0.45); border: 1px solid var(--hud-line);
+  clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
+.hud-panel::before { content: ""; position: absolute; top: 0; left: 18px; width: 48px; height: 2px;
+  background: var(--hud-accent); box-shadow: 0 0 8px var(--hud-accent); }
+.hud-panel h3 { margin: 0 0 10px; font-size: 0.72em; font-weight: 600; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--hud-accent); }
+.hud-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hud-list > li { display: grid; gap: 2px; font-size: 0.9em; line-height: 1.35;
+  padding-left: 10px; border-left: 2px solid var(--hud-line); }
+.hud-list > li em { color: var(--hud-dim); font-style: normal; font-size: 0.85em; }
+.hud-agenda { grid-area: agenda; }
+.hud-agenda .hud-list > li { grid-template-columns: 74px 1fr; }
+.hud-agenda .hud-list > li.past { opacity: 0.45; }
+.hud-time { color: var(--hud-accent); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.hud-commit { grid-area: commit; }
+.hud-commit .hud-list > li { border-left-color: rgba(255, 181, 71, 0.45); }
+.hud-detail { grid-area: detail; }
+.hud-md { font-size: 0.92em; line-height: 1.5; max-width: 1100px; }
+.hud-md h1, .hud-md h2, .hud-md h3, .hud-md h4 { font-size: 1em; margin: 0.9em 0 0.4em;
+  color: var(--hud-accent); letter-spacing: 0.04em; }
+.hud-md h1 { font-size: 1.15em; margin-top: 0; }
+.hud-md p { margin: 0.4em 0; }
+.hud-md ul, .hud-md ol { margin: 0.3em 0; padding-left: 1.3em; }
+.hud-md li { margin: 0.15em 0; }
+.hud-md a { color: var(--hud-accent); }
+.hud-md table { border-collapse: collapse; }
+.hud-md th, .hud-md td { border: 1px solid var(--hud-line); padding: 3px 8px; }
+.hud-muted { color: var(--hud-dim); margin: 0; font-size: 0.88em; }
+.hud-muted.small { font-size: 0.78em; margin-top: 10px; }
+
+.hud-center { grid-area: center; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12px; min-height: 0; overflow: hidden; position: relative;
+  text-align: center; }
+.hud-orb { flex: none; --size: min(30vh, 30vw, 320px); width: var(--size); height: var(--size); padding: 0;
+  border: 0; background: transparent; cursor: pointer; border-radius: 50%; color: var(--hud-accent);
+  transform: scale(calc(1 + var(--lvl) * 0.12)); transition: transform 0.08s linear, color 0.4s; }
+.hud-orb:disabled { cursor: default; }
+.hud-orb:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 6px; }
+.hud-orb svg { width: 100%; height: 100%; overflow: visible; }
+.hud-orb .ring { fill: none; stroke: currentColor; transform-origin: 100px 100px; }
+.hud-orb .r1 { stroke-width: 1; stroke-dasharray: 2 6; opacity: 0.6; animation: hud-spin 40s linear infinite; }
+.hud-orb .r2 { stroke-width: 2; stroke-dasharray: 90 30 12 30; opacity: 0.75;
+  animation: hud-spin 18s linear infinite reverse; }
+.hud-orb .r3 { stroke-width: 1; opacity: 0.4; stroke-dasharray: 160 40; animation: hud-spin 9s linear infinite; }
+.hud-orb .core { fill: currentColor; opacity: calc(0.22 + var(--lvl) * 0.6);
+  filter: drop-shadow(0 0 calc(12px + var(--lvl) * 30px) currentColor);
+  transform-origin: 100px 100px; transform: scale(calc(0.9 + var(--lvl) * 0.5)); }
+.hud-orb.idle .core { animation: hud-breathe 4s ease-in-out infinite; }
+.hud-orb.listening { color: #7cf0c4; }
+.hud-orb.listening .r2 { animation-duration: 6s; }
+.hud-orb.thinking, .hud-orb.transcribing { color: var(--hud-warm); }
+.hud-orb.thinking .r2, .hud-orb.transcribing .r2 { animation-duration: 2.4s; }
+.hud-orb.thinking .r3, .hud-orb.transcribing .r3 { animation-duration: 1.6s; }
+.hud-orb.speaking { color: var(--hud-accent); }
+@keyframes hud-spin { to { transform: rotate(360deg); } }
+@keyframes hud-breathe { 50% { opacity: 0.4; } }
+.hud-state { font-size: 0.78em; letter-spacing: 0.14em; text-transform: uppercase; color: var(--hud-dim); }
+.hud-said, .hud-spoken { max-width: 560px; overflow: hidden; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; flex: none; }
+.hud-said { font-size: 1.05em; color: var(--hud-ink); }
+.hud-spoken { font-size: 0.95em; color: var(--hud-accent); }
+.hud-scan { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 560px;
+  max-height: 4.6em; overflow: hidden; flex: none; }
+.scan { font-size: 0.72em; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 9px;
+  border: 1px solid var(--hud-line); border-radius: 3px; color: var(--hud-dim); position: relative;
+  overflow: hidden; }
+.scan.live { color: var(--hud-warm); border-color: rgba(255, 181, 71, 0.5); }
+.scan.live::after { content: ""; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 181, 71, 0.35), transparent);
+  animation: hud-sweep 1.1s linear infinite; }
+.scan.done { color: var(--hud-accent); }
+.scan.bad { color: var(--hud-red); border-color: rgba(255, 107, 107, 0.5); }
+@keyframes hud-sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.hud-alert { font: inherit; font-size: 0.85em; cursor: pointer; color: #1a1200;
+  background: var(--hud-warm); border: 0; border-radius: 4px; padding: 7px 14px;
+  box-shadow: 0 0 18px rgba(255, 181, 71, 0.5); }
+.hud-error { color: var(--hud-red); font-size: 0.85em; max-width: 560px; }
+@media (max-width: 900px) {
+  .hud { grid-template-columns: 1fr; grid-template-rows: auto auto auto auto auto;
+    grid-template-areas: "top" "center" "agenda" "commit" "detail"; overflow: auto; }
+  .hud-top { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-orb, .hud-orb * , .scan.live::after { animation: none !important; transition: none !important; }
+}

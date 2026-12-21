@@ -7,7 +7,8 @@ import {
   useState,
 } from "react";
 import { DictationButton, VoiceButton, type VoiceState } from "./Dictation";
-import { speak, type Playback } from "./voice";
+import { playAck, speak, type Playback } from "./voice";
+import Hud, { type HudTurn } from "./Hud";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -257,7 +258,7 @@ export default function App() {
     }
   };
 
-  const send = async (text?: string): Promise<string | null> => {
+  const send = async (text?: string, voz = false): Promise<string | null> => {
     let message = (text ?? input).trim();
     if (!message || busy) return null;
     if (text === undefined) setInput("");
@@ -282,6 +283,7 @@ export default function App() {
           apply(e);
         },
         controller.signal,
+        voz,
       ),
     );
     return thread;
@@ -289,15 +291,21 @@ export default function App() {
 
   // Voz (8.2): lo dicho se envía como mensaje y la respuesta se escucha resumida.
   const [voice, setVoice] = useState<VoiceState>("idle");
+  const [spoken, setSpoken] = useState("");
+  const [hud, setHud] = useState(false); // modo HUD (10.2)
   const playback = useRef<Playback | null>(null);
   const talk = async (text: string) => {
     if (!text.trim()) return setVoice("idle");
     setVoice("thinking");
-    const thread = await send(text);
+    const ack = playAck(); // «Déjame revisar.» mientras consulta
+    const thread = await send(text, true);
+    ack.stop();
     if (!thread) return setVoice("idle");
     setVoice("speaking");
+    setSpoken("");
     const p = speak(thread);
     playback.current = p;
+    void p.text.then(setSpoken).catch(() => {});
     try {
       await p.done;
     } catch (e) {
@@ -307,6 +315,22 @@ export default function App() {
       setVoice("idle");
     }
   };
+  // Lo que muestra el HUD: la última pregunta y la última respuesta de la conversación.
+  const hudTurn = useMemo<HudTurn | null>(() => {
+    const lastAnswer = [...turns].reverse().find((t) => t.role === "assistant");
+    const lastQuestion = [...turns].reverse().find((t) => t.role === "user");
+    if (!lastAnswer && !lastQuestion) return null;
+    const a = lastAnswer?.role === "assistant" ? lastAnswer : null;
+    return {
+      question: lastQuestion?.text ?? null,
+      answer: a?.text ?? "",
+      tools: a?.tools ?? [],
+      pending: !!a?.pending,
+      approval: !!(a?.approval && !a.resolved),
+      error: a?.error,
+    };
+  }, [turns]);
+
   const stopSpeaking = () => {
     playback.current?.stop();
     playback.current = null;
@@ -438,6 +462,17 @@ export default function App() {
               <span className="badge calm">{tasks.active} en curso</span>
             )
           )}
+        </button>
+        <button
+          className="nav-item"
+          onClick={() => {
+            setView("chat");
+            setHud(true);
+          }}
+          title="Pantalla completa con la voz al centro"
+        >
+          <Icon d={ICONS.hud} />
+          Modo HUD
         </button>
         <button
           className={view === "memoria" ? "nav-item active" : "nav-item"}
@@ -595,21 +630,23 @@ export default function App() {
                   disabled={busy}
                 />
                 <div className="composer-actions">
-                  <VoiceButton
-                    state={voice}
-                    enabled={!!status?.dictation?.ok && !!status?.voice?.ok}
-                    disabled={busy}
-                    onStart={() => {
-                      setDictationError(null);
-                      setVoice("listening");
-                    }}
-                    onUtterance={(text) => {
-                      if (text) void talk(text);
-                      else setVoice("idle");
-                    }}
-                    onStopSpeaking={stopSpeaking}
-                    onError={setDictationError}
-                  />
+                  {!hud && (
+                    <VoiceButton
+                      state={voice}
+                      enabled={!!status?.dictation?.ok && !!status?.voice?.ok}
+                      disabled={busy}
+                      onStart={() => {
+                        setDictationError(null);
+                        setVoice("listening");
+                      }}
+                      onUtterance={(text) => {
+                        if (text) void talk(text);
+                        else setVoice("idle");
+                      }}
+                      onStopSpeaking={stopSpeaking}
+                      onError={setDictationError}
+                    />
+                  )}
                   <DictationButton
                     enabled={!!status?.dictation?.ok}
                     disabled={busy}
@@ -685,6 +722,30 @@ export default function App() {
             </button>
           ))}
         </div>
+      )}
+      {hud && (
+        <Hud
+          status={status}
+          turn={hudTurn}
+          voice={voice}
+          voiceEnabled={!!status?.dictation?.ok && !!status?.voice?.ok}
+          busy={busy}
+          spoken={spoken}
+          error={dictationError}
+          playbackLevel={() => playback.current?.level() ?? 0}
+          onStart={() => {
+            setDictationError(null);
+            setVoice("listening");
+          }}
+          onUtterance={(text) => {
+            if (text) void talk(text);
+            else setVoice("idle");
+          }}
+          onStopSpeaking={stopSpeaking}
+          onError={setDictationError}
+          onExit={() => setHud(false)}
+          onOpenChat={() => setHud(false)}
+        />
       )}
       {viewer && (
         <DocumentViewer
@@ -1452,6 +1513,7 @@ function Field({ name, value }: { name: string; value: unknown }) {
 const ICONS = {
   plus: "M12 5v14M5 12h14",
   tasks: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+  hud: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   research:
     "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35M8 11h6M11 8v6",
   memory:

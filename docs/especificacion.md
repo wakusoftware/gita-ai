@@ -65,7 +65,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | # | Tema | Supuesto tomado | Cómo cambiarlo |
 |---|---|---|---|
 | D1 | Modelo principal | **Decidido:** OpenAI (`gpt-6.3-astra` principal desde 2026-12-19, antes `gpt-6.2-sol`; `gpt-6-luna` rápido). Claude queda como alternativa configurable | `LLM_PROVIDER` en `.env` |
-| D2 | Voz | **Decidido:** OpenAI. Transcripción con `gpt-transcribe`; síntesis con `gpt-realtime-2.1-mini` por la Realtime API (sección 8.1) | `STT_*` / `TTS_*` |
+| D2 | Voz | **Revisado (2026-12-21, decisión del dueño):** transcripción local con Whisper (8.3); síntesis con **ElevenLabs** (`eleven_v4_turbo`, voz venezolana). Se eligió porque el primer audio llega en unos 0,2 s frente a 1,2 s de la Realtime API (medido) y porque tiene voces con acento venezolano. La Realtime API de OpenAI (`gpt-realtime-2.1-mini`) queda como alternativa con `TTS_PROVIDER=openai` | `TTS_*`, `ELEVEN_API_KEY` |
 | D3 | Modo de voz | **Revisado (2026-12-21, decisión del dueño):** cadena **Whisper local → backend → síntesis por la Realtime API** con texto genérico. El audio no sale de la Mac y toda consulta pasa por el backend. GPT-Live 1.2 (decidido en 0.6) queda descartado por ahora: recibe el audio sin seudonimizar y no se le puede obligar a delegar siempre | Sección 8 |
 | D4 | Cuentas de Google del calendario | **Decidido:** cuentas personales de Gmail (sin Workspace ni administrador) | Sección 6.3 |
 | D5 | Monday | Autenticación con token personal de API | Sección 6.2 |
@@ -751,10 +751,32 @@ micrófono ⇄ WebRTC ⇄ GPT-Live 1.2 (voz) ⇄ client delegation ⇄ backend (
 ### 8.2 Comportamiento
 
 - **Pulsar para hablar** en la interfaz (botón y atajo de teclado). El navegador graba y envía el audio al soltar.
-- La respuesta se genera en dos formas: **hablada** (dos o tres frases, sin listas ni enlaces) y **en pantalla** (completa, con fuentes).
+- La respuesta se genera en dos formas: **hablada** (una o dos frases, sin listas ni enlaces) y **en pantalla** (completa, con fuentes).
 - Se puede interrumpir la reproducción en cualquier momento.
 - Idioma fijo en español para mejorar la transcripción de nombres propios; lista opcional de términos frecuentes (nombres de proyectos y personas) como ayuda al transcriptor.
 - Objetivo de latencia, no garantía: primer audio en menos de 3 segundos para consultas simples. Medirlo y registrarlo.
+- **Optimización de latencia (H7, medida el 2026-12-21):**
+  - **Pendientes en una llamada.** `asignaciones_pendientes` (GraphQL de solo lectura) entrega las vencidas, las que vencen en el período y las bloqueadas de Asignaciones, más los proyectos asignados al usuario. Se pide junto con la agenda en la misma ronda; antes, el modelo recorría Monday en tres rondas.
+  - **Razonamiento bajo en voz.** Los turnos de voz (`voz: true` en `/api/chat`) usan razonamiento bajo con OpenAI. El chat escrito y las tareas no cambian.
+  - **Resumen hablado sin detector.** Se seudonimiza solo con la bóveda y las reglas, sin volver a pasar por Qwen. Es seguro porque la respuesta salió del modelo, que solo vio fichas.
+  - **Resumen más corto.** Una o dos frases.
+  - **Acuse inmediato.** Al terminar de hablar suena una frase genérica y fija («Déjame revisar.»), sintetizada una sola vez y guardada en `data/voz/`.
+  - **Resultado medido.** «¿Qué tengo mañana en la mañana?» bajó de 30 a 22 s y «¿qué tengo hoy en la tarde?» de 34 a 15 s. Del final de la respuesta al primer audio pasó de 5–8 s a unos 3 s. Lo que queda es sobre todo la redacción de la respuesta en pantalla.
+- **Acento:** la Realtime API no tiene voces por país (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar); con ella, el acento latinoamericano se pide en `config/voice.yaml` (`respuesta_hablada.acento`).
+- **ElevenLabs (decisión del dueño, 2026-12-21):** `src/asistente/voice/eleven.py`.
+  - Usa streaming por HTTP en PCM de 24 kHz. Mientras se prepara el resumen, abre la conexión.
+  - Voz: **Ligia Elena** (venezolana, es-VE), modelo `eleven_v4_turbo`, plan Starter. Las voces de la biblioteca necesitan un plan pago.
+  - La clave `ELEVEN_API_KEY` está en el Llavero y llega como Docker secret.
+  - Recibe lo mismo que antes recibía OpenAI: el resumen genérico, sin rehidratar.
+  - Medición, misma frase y 3 corridas:
+
+    | Opción | Primer audio |
+    |---|---|
+    | OpenAI Realtime | 1,17 s |
+    | `eleven_flash_v2_5` | 0,20–0,26 s |
+    | `eleven_v4_turbo` | 0,21–0,23 s |
+
+  - En la app, del final de la respuesta al primer audio hay 1,8–2,5 s. Casi todo ese tiempo es el resumen hablado.
 
 ### 8.3 Dictado local en el chat (decisión del dueño, 2026-12-20)
 
@@ -837,6 +859,7 @@ Pantalla completa de inspiración ciencia ficción, con la voz al centro: el "mo
 - **Aprobaciones:** aviso visual de acción pendiente que lleva al modo chat para aprobar (no se aprueba por voz en la Fase 1, 7.4).
 - **Inicio:** el briefing del día es la pantalla de entrada del HUD (H6).
 - **Accesibilidad:** las animaciones respetan `prefers-reduced-motion`; todo lo que se muestra en el HUD está disponible también en el modo chat.
+- **Implementación (H7, entrega 3):** `web/src/Hud.tsx` (botón «Modo HUD» del menú; Esc sale). El orbe es el botón de hablar (también Espacio o Ctrl+Espacio) y late con el volumen del micrófono al escuchar y con el de la respuesta al hablar. Paneles: **agenda de hoy** (la agenda combinada, D12) y **compromisos abiertos** de las minutas de Plaud de los últimos 60 días, ambos desde `GET /api/hud` **sin modelo** (nada sale hacia OpenAI; caché de un minuto); **detalle** de la última respuesta, y el «escaneo» de cada fuente consultada en vivo. Proyectos en riesgo y el briefing como pantalla de entrada llegan con H8.
 
 API del backend (mínima):
 
@@ -978,7 +1001,9 @@ LLM_ZONE=external                   # external | internal
 VOICE_ENABLED=true
 DICTATION_URL=http://host.docker.internal:8791   # whisper.cpp local: dictado y voz (8.1, 8.3)
 TTS_PROVIDER=openai
-TTS_MODEL=gpt-realtime-2.1-mini     # síntesis de la respuesta hablada, por la Realtime API
+TTS_PROVIDER=elevenlabs            # u openai (Realtime API: gpt-realtime-2.1-mini, voz marin)
+TTS_MODEL=eleven_v4_turbo          # síntesis de la respuesta hablada
+TTS_VOICE=4VDZLGtT3KMPG6CtDKCT     # Ligia Elena (venezolana); ELEVEN_API_KEY en el Llavero
 TTS_VOICE=marin
 OPENAI_API_KEY=
 

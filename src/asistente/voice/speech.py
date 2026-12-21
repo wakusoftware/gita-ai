@@ -14,8 +14,13 @@ import websockets
 RATE = 24_000
 URL = "wss://api.openai.com/v1/realtime?model={model}"
 READER = (
-    "Eres un lector. Lee en voz alta, en español, exactamente el texto del usuario, con tono "
-    "cordial y natural, sin agregar ni quitar nada."
+    "Eres quien lee las respuestas del asistente. Lee en voz alta exactamente el texto del "
+    "usuario, sin agregar ni quitar nada, con tono cordial y natural. {acento}"
+)
+ACCENT = (
+    "Habla en español latinoamericano neutro, con acento venezolano suave, como una asistente "
+    "ejecutiva de Caracas: cálida, clara y profesional. Nunca uses acento de España ni de "
+    "Estados Unidos."
 )
 
 
@@ -24,10 +29,11 @@ class SpeechError(Exception):
 
 
 class RealtimeSpeech:
-    def __init__(self, api_key: str, model: str, voice: str, connect=None):
+    def __init__(self, api_key: str, model: str, voice: str, connect=None, accent: str = ACCENT):
         self.api_key = api_key
         self.model = model
         self.voice = voice
+        self.instructions = READER.format(acento=(accent or ACCENT).strip())
         self._connect = connect or websockets.connect  # pruebas: un servidor simulado
 
     async def stream(self, text: str | Awaitable[str]) -> AsyncIterator[bytes]:
@@ -47,7 +53,7 @@ class RealtimeSpeech:
                             "session": {
                                 "type": "realtime",
                                 "output_modalities": ["audio"],
-                                "instructions": READER,
+                                "instructions": self.instructions,
                                 "audio": {
                                     "output": {
                                         "voice": self.voice,

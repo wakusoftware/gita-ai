@@ -79,6 +79,14 @@ def test_spoken_summary_sees_only_tokens_and_is_never_rehydrated(settings):
             # Un modelo descuidado que repite la ficha y una cifra: el filtro las quita.
             return AIMessage("Listo. PERSONA_1 tiene 2 pendientes. El detalle está en pantalla.")
 
+    # El nombre llegó a la respuesta desde una ficha que el modelo escribió: la bóveda lo
+    # conoce. El resumen usa solo la bóveda y las reglas, sin el detector (más rápido).
+    engine.vault("hilo-1").token_for("María Fernández", "PERSONA")
+
+    def no_detector(*args, **kwargs):
+        raise AssertionError("el resumen hablado no debe pasar por el detector")
+
+    engine.detector.detect = no_detector
     answer = "María Fernández tiene 2 asignaciones vencidas: correo maria@bcv.org.ve."
     text = asyncio.run(spoken_summary(answer, "hilo-1", engine, Model()))
     assert text == "Listo. El detalle está en pantalla."
@@ -98,6 +106,9 @@ def test_realtime_speech_streams_pcm_and_sends_only_the_text():
     assert "model=gpt-realtime-2.1-mini" in sent[0]["url"]
     item = next(e for e in sent if e.get("type") == "conversation.item.create")
     assert item["item"]["content"][0]["text"] == "Listo. Tienes el detalle."
+    session = next(e for e in sent if e.get("type") == "session.update")["session"]
+    assert "latinoamericano" in session["instructions"]
+    assert session["audio"]["output"]["voice"] == "marin"
 
 
 def test_api_voice_speak_streams_the_generic_answer(settings):

@@ -58,6 +58,7 @@ DOMAINS = (
         "Monday: tableros de proyectos, Asignaciones (tareas del usuario), elementos, "
         "actualizaciones y responsables",
         connectors=("monday",),
+        names=("asignaciones_pendientes",),
     ),
     Domain(
         "comunicaciones",

@@ -78,11 +78,13 @@ class Settings(BaseSettings):
 
     # Voz
     voice_enabled: bool = True
+    voice_warm_ack: bool = True  # preparar al arrancar las frases de acuse (8.2)
     stt_provider: str = "openai"
     stt_model: str | None = None
     tts_provider: str = "openai"
     tts_model: str | None = None
     tts_voice: str | None = None
+    eleven_api_key: SecretStr | None = None  # TTS_PROVIDER=elevenlabs (en el Llavero)
     openai_api_key: SecretStr | None = None
 
     # Conectores

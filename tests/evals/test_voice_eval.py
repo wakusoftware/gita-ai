@@ -1,4 +1,5 @@
-"""Respuesta hablada con el modelo real y la Realtime API real (8.2, 11.2 punto 5)."""
+"""Respuesta hablada con el modelo real y la síntesis real del proveedor configurado
+(ElevenLabs u OpenAI Realtime) (8.2, 11.2 punto 5)."""
 
 import time
 from urllib.parse import unquote
@@ -25,6 +26,8 @@ def voice_client(settings):
             "llm_model_fast": env.llm_model_fast,
             "llm_api_key": env.llm_api_key,
             "openai_api_key": env.openai_api_key,
+            "tts_provider": env.tts_provider,
+            "eleven_api_key": env.eleven_api_key,
             "tts_model": env.tts_model,
             "tts_voice": env.tts_voice,
             "voice_enabled": True,

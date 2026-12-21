@@ -187,8 +187,16 @@ Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen
 ## Voz
 
 - **Qué hace:** el botón «Voz» (o Ctrl+Espacio) junto al cuadro del chat. Hablas, vuelves a pulsar y lo dicho se envía como mensaje. La respuesta completa aparece en pantalla y escuchas un resumen breve y genérico, sin nombres ni cifras. Pulsa «Cortar» para detenerlo.
-- **Privacidad:** tu voz se transcribe en la Mac (Whisper); a OpenAI solo va el resumen genérico, para sintetizarlo (`TTS_MODEL`, `TTS_VOICE` en `.env`).
+- **Privacidad:** tu voz se transcribe en la Mac (Whisper). A la síntesis de voz (ElevenLabs, voz venezolana Ligia Elena) solo va el resumen genérico. La configuración está en `.env` (`TTS_PROVIDER`, `TTS_MODEL`, `TTS_VOICE`) y la clave `ELEVEN_API_KEY` en el Llavero.
 - Necesita el dictado local encendido (`asistente whisper start`).
+- **Al terminar de hablar** oyes «Déjame revisar…» mientras consulta. En voz el asistente razona menos para responder antes; el chat escrito no cambia.
+- **Voz:** `TTS_VOICE` es el id de una voz de ElevenLabs. Las de la biblioteca necesitan el plan Starter o superior. Para volver a OpenAI: `TTS_PROVIDER=openai`, `TTS_MODEL=gpt-realtime-2.1-mini`, `TTS_VOICE=marin`; con OpenAI, el acento se ajusta en `config/voice.yaml`.
+
+## Modo HUD
+
+- **Modo HUD** en el menú: pantalla completa con la voz al centro. Pulsa el orbe (o Espacio) para hablar; late con tu voz y con la respuesta. `Esc` vuelve al chat.
+- Paneles: agenda de hoy, compromisos abiertos de tus reuniones (Plaud) y el detalle de la última respuesta, con cada fuente que se consulta en vivo. Se arman sin el modelo.
+- Si una respuesta deja una aprobación pendiente, el HUD avisa y te lleva al chat para aprobarla.
 
 ## Dictado local (micrófono en el chat)
 

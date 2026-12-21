@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.sse import ServerSentEvent, format_sse_event
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -45,6 +45,7 @@ MAX_MESSAGE_CHARS = 8_000
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     thread_id: str | None = None
+    voz: bool = False  # el turno vino de la voz: menos razonamiento (8.2)
 
 
 class Decision(BaseModel):
@@ -179,6 +180,28 @@ def create_app(
 
     auth = [Depends(require_token)]
 
+    @app.get("/api/hud", dependencies=auth)
+    async def hud(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:
+        """Paneles del modo HUD (10.2): agenda de hoy y compromisos abiertos, sin modelo."""
+        if rt.hud is None:
+            raise HTTPException(503, "El HUD no está disponible.")
+        return await rt.hud.snapshot(fresh)
+
+    @app.get("/api/voice/ack", dependencies=auth)
+    async def voice_ack(rt: Runtime = Depends(runtime)) -> Response:
+        """Acuse inmediato (8.2): una frase genérica ya sintetizada, sin datos del usuario."""
+        if rt.ack is None:
+            raise HTTPException(503, "La voz no está configurada.")
+        try:
+            pcm = await rt.ack.clip()
+        except Exception as exc:
+            raise HTTPException(502, "No se pudo preparar el acuse.") from exc
+        return Response(
+            pcm,
+            media_type="audio/pcm",
+            headers={"X-Voz-Rate": str(RATE), "Cache-Control": "no-store"},
+        )
+
     @app.post("/api/voice/speak", dependencies=auth)
     async def voice_speak(body: SpeakRequest, rt: Runtime = Depends(runtime)) -> StreamingResponse:
         """Respuesta hablada del último turno (8.2): resumen genérico, sin nombres ni cifras
@@ -256,6 +279,7 @@ def create_app(
             "dictation": await rt.dictation.health() if rt.dictation else {"ok": False},
             "voice": {
                 "ok": rt.speech is not None,
+                "proveedor": getattr(rt.speech, "provider", "openai") if rt.speech else None,
                 "modelo": rt.speech.model if rt.speech else None,
             },
             "sandbox": await _sandbox_status(rt),
@@ -520,7 +544,12 @@ def create_app(
             thread_id,
             len(state.values.get("messages", [])),
             body.message,
-            lambda: _stream_turn(rt, thread_id, {"messages": [HumanMessage(body.message)]}),
+            lambda: _stream_turn(
+                rt,
+                thread_id,
+                {"messages": [HumanMessage(body.message)]},
+                {"configurable": {"thread_id": thread_id, "voz": True}} if body.voz else None,
+            ),
             "El asistente falló en este turno.",
         )
         # El turno corre aparte: si el navegador se desconecta, sigue y se puede retomar.

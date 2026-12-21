@@ -59,4 +59,6 @@ def test_cu01_my_day_uses_calendar_and_monday(mi_dia_settings, real_client):  # 
     _, tools, kinds = ask(client, "¿Qué tengo hoy?")
     assert "error" not in kinds
     assert "agenda_combinada" in tools
-    assert any(t in tools for t in ("get_board_items_page", "search", "get_board_info"))
+    # Los pendientes de Monday salen en una llamada (asignaciones_pendientes), no recorriendo
+    # el tablero.
+    assert "asignaciones_pendientes" in tools

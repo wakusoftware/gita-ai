@@ -166,6 +166,8 @@ class ConnectorManager:
                 return name
         if tool_name == "agenda_combinada":  # herramienta propia sobre todas las cuentas
             return "calendar"
+        if tool_name == "asignaciones_pendientes":  # lectura propia de Monday por GraphQL
+            return "monday"
         if tool_name == "files_save_generated":  # documentos generados → tars (7.10)
             return "carbonio"
         return None

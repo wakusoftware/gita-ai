@@ -44,6 +44,7 @@ services:
       - { source: postgres_password, uid: "1000", mode: 0400 }
       - { source: sandbox_api_key, uid: "1000", mode: 0400 }
       - { source: whisper_api_key, uid: "1000", mode: 0400 }
+      - { source: eleven_api_key, uid: "1000", mode: 0400 }
 
   # Gestor del sandbox de código (7.8): el único servicio con acceso al motor de Docker.
   # Crea un contenedor sin red por conversación o tarea a partir de la imagen `sandbox-image`
@@ -119,4 +120,5 @@ secrets:
   postgres_password: { environment: POSTGRES_PASSWORD }
   sandbox_api_key: { environment: SANDBOX_API_KEY }
   whisper_api_key: { environment: WHISPER_API_KEY }
+  eleven_api_key: { environment: ELEVEN_API_KEY }
 

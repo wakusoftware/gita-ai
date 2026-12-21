@@ -120,6 +120,7 @@ export function DictationButton({
 // Grabación con Web Audio: se acumulan muestras en float32 y al final se pasa a WAV de 16 kHz.
 export class Recorder {
   private chunks: Float32Array[] = [];
+  lastLevel = 0; // volumen reciente (0–1), para animar el orbe del HUD
   private constructor(
     private ctx: AudioContext,
     private stream: MediaStream,
@@ -139,8 +140,13 @@ export class Recorder {
     const source = ctx.createMediaStreamSource(stream);
     const node = ctx.createScriptProcessor(4096, 1, 1);
     const rec = new Recorder(ctx, stream, node, source);
-    node.onaudioprocess = (e) =>
-      rec.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    node.onaudioprocess = (e) => {
+      const data = new Float32Array(e.inputBuffer.getChannelData(0));
+      rec.chunks.push(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
+      rec.lastLevel = Math.min(1, Math.sqrt(sum / (data.length / 4)) * 6);
+    };
     source.connect(node);
     node.connect(ctx.destination);
     return rec;
@@ -212,15 +218,7 @@ function encodeWav(samples: Float32Array, rate: number): Blob {
 export type VoiceState =
   "idle" | "listening" | "transcribing" | "thinking" | "speaking";
 
-export function VoiceButton({
-  state,
-  enabled,
-  disabled,
-  onStart,
-  onUtterance,
-  onStopSpeaking,
-  onError,
-}: {
+type VoiceHandlers = {
   state: VoiceState;
   enabled: boolean;
   disabled: boolean;
@@ -228,8 +226,14 @@ export function VoiceButton({
   onUtterance: (text: string) => void;
   onStopSpeaking: () => void;
   onError: (message: string) => void;
-}) {
+};
+
+// Captura compartida por el botón «Voz» del chat y el orbe del HUD. Atajos: Ctrl+Espacio
+// (y Espacio solo, si `space` está activo: el HUD no tiene cuadro de texto).
+export function useVoiceCapture(h: VoiceHandlers, space = false) {
   const recorder = useRef<Recorder | null>(null);
+  const handlers = useRef(h);
+  handlers.current = h;
 
   const finish = async () => {
     const rec = recorder.current;
@@ -237,65 +241,79 @@ export function VoiceButton({
     if (!rec) return;
     try {
       const wav = await rec.stop();
-      onUtterance(await transcribe(wav));
+      handlers.current.onUtterance(await transcribe(wav));
     } catch (e) {
-      onError(e instanceof Error ? e.message : "No se pudo transcribir.");
-      onUtterance("");
+      handlers.current.onError(
+        e instanceof Error ? e.message : "No se pudo transcribir.",
+      );
+      handlers.current.onUtterance("");
     }
   };
 
   const toggle = async () => {
-    if (state === "speaking") return onStopSpeaking();
+    const { state, enabled, disabled } = handlers.current;
+    if (state === "speaking") return handlers.current.onStopSpeaking();
     if (state === "listening") return void finish();
-    if (state !== "idle") return;
+    if (state !== "idle" || !enabled || disabled) return;
     try {
       recorder.current = await Recorder.open();
-      onStart();
+      handlers.current.onStart();
     } catch {
-      onError(
+      handlers.current.onError(
         "No hay permiso para usar el micrófono (configúralo en el navegador).",
       );
     }
   };
-
-  // Atajo: Ctrl+Espacio empieza y termina de hablar (o corta la respuesta hablada).
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.code === "Space") {
+      const typing =
+        e.target instanceof HTMLElement &&
+        (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT");
+      if (e.code !== "Space" || e.repeat) return;
+      if (e.ctrlKey || (space && !typing && !e.metaKey && !e.altKey)) {
         e.preventDefault();
         void toggleRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [space]);
   useEffect(() => () => recorder.current?.cancel(), []);
 
-  const titles: Record<VoiceState, string> = {
-    idle: enabled
-      ? "Hablar con el asistente (Ctrl+Espacio)"
-      : "Voz no disponible",
-    listening: "Escuchando… pulsa para enviar (Ctrl+Espacio)",
-    transcribing: "Transcribiendo…",
-    thinking: "Pensando…",
-    speaking: "Hablando… pulsa para cortar",
+  return {
+    toggle: () => void toggleRef.current(),
+    level: () => recorder.current?.lastLevel ?? 0,
   };
+}
+
+export const VOICE_TITLES: Record<VoiceState, string> = {
+  idle: "Hablar con el asistente (Ctrl+Espacio)",
+  listening: "Escuchando… pulsa para enviar",
+  transcribing: "Transcribiendo…",
+  thinking: "Pensando…",
+  speaking: "Hablando… pulsa para cortar",
+};
+
+export function VoiceButton(props: VoiceHandlers) {
+  const { toggle } = useVoiceCapture(props);
+  const { state, enabled, disabled } = props;
+  const title = enabled ? VOICE_TITLES[state] : "Voz no disponible";
   const blocked =
     !enabled ||
     (state === "idle" && disabled) ||
     state === "transcribing" ||
     state === "thinking";
-
   return (
     <button
       type="button"
       className={`voice-btn ${state}`}
       disabled={blocked}
-      onClick={() => void toggle()}
-      title={titles[state]}
-      aria-label={titles[state]}
+      onClick={toggle}
+      title={title}
+      aria-label={title}
     >
       <span className="voice-orb" aria-hidden="true">
         <i />

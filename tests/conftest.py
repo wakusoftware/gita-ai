@@ -4,6 +4,7 @@ from pathlib import Path
 
 # Las pruebas no leen el Llavero real; las evaluaciones lo habilitan con real_env_settings().
 os.environ["ASISTENTE_KEYCHAIN"] = "0"
+os.environ.setdefault("VOICE_WARM_ACK", "0")  # sin sintetizar acuses al arrancar
 
 import pytest
 import yaml
@@ -95,3 +96,25 @@ def real_env_settings():
     finally:
         if previous is not None:
             os.environ["ASISTENTE_KEYCHAIN"] = previous
+
+
+@pytest.fixture(autouse=True)
+def offline_monday_graphql(monkeypatch):
+    """`asignaciones_pendientes` lee Monday por GraphQL: en pruebas y evaluaciones nunca sale a
+    la red (conectores simulados); responde tableros vacíos."""
+    import httpx
+
+    from asistente.api import runtime
+    from asistente.connectors import asignaciones
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if b"me {" in request.content:
+            return httpx.Response(200, json={"data": {"me": {"id": "1", "name": "Usuario"}}})
+        page = {"cursor": None, "items": []}
+        return httpx.Response(200, json={"data": {"boards": [{"name": "x", "items_page": page}]}})
+
+    def offline(reader, boards, timezone):
+        reader._http._transport = httpx.MockTransport(handler)
+        return asignaciones.build_pending_tool(reader, boards, timezone)
+
+    monkeypatch.setattr(runtime, "build_pending_tool", offline)

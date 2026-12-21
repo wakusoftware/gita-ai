@@ -182,6 +182,29 @@ export async function fetchFileBlob(id: string): Promise<string> {
 }
 
 export const fetchStatus = () => get<Status>("/api/status");
+
+// Paneles del modo HUD (10.2): agenda de hoy y compromisos abiertos (sin modelo).
+export type HudData = {
+  generado: string;
+  agenda: {
+    ok: boolean;
+    detalle: string;
+    eventos: {
+      titulo: string;
+      inicio: string;
+      fin: string;
+      dia_completo: boolean;
+      lugar: string;
+      fuentes: string[];
+    }[];
+  };
+  compromisos: {
+    ok: boolean;
+    detalle: string;
+    items: { texto: string; reunion: string; fecha: string | null }[];
+  };
+};
+export const fetchHud = () => get<HudData>("/api/hud");
 export const fetchThreads = () => get<Thread[]>("/api/threads");
 export const fetchThread = (id: string) =>
   get<{
@@ -218,10 +241,11 @@ export function streamChat(
   threadId: string | null,
   onEvent: (e: ChatEvent) => void,
   signal?: AbortSignal,
+  voz = false, // turno de voz: el backend razona menos para responder antes
 ): Promise<void> {
   return streamPost(
     "/api/chat",
-    { message, thread_id: threadId },
+    { message, thread_id: threadId, voz },
     onEvent,
     signal,
   );

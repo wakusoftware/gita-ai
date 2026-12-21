@@ -23,6 +23,7 @@ SECRET_VARS = (
     "POSTGRES_PASSWORD",
     "SANDBOX_API_KEY",
     "WHISPER_API_KEY",
+    "ELEVEN_API_KEY",
 )
 # Claves que genera el propio asistente (no vienen de ningún proveedor).
 GENERATED = (

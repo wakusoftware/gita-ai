@@ -12,3 +12,11 @@ dictado:
   terminos: >-
     Banco Central de Venezuela, BCV, GITA, GSI, Monday, Carbonio, Plaud, SOC,
     PCO-GSI, Asignaciones, Core Bancario, PMTI, PEI, Tars
+
+# Respuesta hablada (8.2): la Realtime API no tiene voces por país; el acento se pide aquí.
+# La voz se elige con TTS_VOICE en .env (marin, cedar, coral, sage, shimmer, ash, verse, ballad).
+respuesta_hablada:
+  acento: >-
+    Habla en español latinoamericano neutro, con acento venezolano suave, como una asistente
+    ejecutiva de Caracas: cálida, clara y profesional. Nunca uses acento de España ni de
+    Estados Unidos.

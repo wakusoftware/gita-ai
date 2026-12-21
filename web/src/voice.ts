@@ -7,11 +7,22 @@ export type Playback = {
   done: Promise<void>;
   stop: () => void;
   text: Promise<string>;
+  level: () => number; // volumen de la voz (0–1), para el orbe del HUD
 };
 
 export function speak(threadId: string): Playback {
   const controller = new AbortController();
   const ctx = new AudioContext();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.connect(ctx.destination);
+  const wave = new Float32Array(analyser.fftSize);
+  const level = () => {
+    analyser.getFloatTimeDomainData(wave);
+    let sum = 0;
+    for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
+    return Math.min(1, Math.sqrt(sum / wave.length) * 5);
+  };
   let stopped = false;
   let resolveText: (t: string) => void = () => {};
   const text = new Promise<string>((r) => (resolveText = r));
@@ -63,7 +74,7 @@ export function speak(threadId: string): Playback {
       buffer.copyToChannel(samples, 0);
       const source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(ctx.destination);
+      source.connect(analyser);
       at = Math.max(at, ctx.currentTime);
       source.start(at);
       at += buffer.duration;
@@ -77,5 +88,44 @@ export function speak(threadId: string): Playback {
     throw e;
   });
 
-  return { done, stop, text };
+  return { done, stop, text, level };
+}
+
+// Acuse inmediato (8.2): una frase genérica ya sintetizada («Déjame revisar.») que suena al
+// terminar de hablar, mientras el asistente consulta. No lleva datos del usuario.
+export function playAck(): { stop: () => void } {
+  const controller = new AbortController();
+  let ctx: AudioContext | null = null;
+  void (async () => {
+    const r = await fetch("/api/voice/ack", {
+      headers: { "X-Session-Token": TOKEN },
+      signal: controller.signal,
+    });
+    if (!r.ok) return;
+    const rate = Number(r.headers.get("X-Voz-Rate") ?? 24000);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (controller.signal.aborted || bytes.length < 2) return;
+    const view = new DataView(
+      bytes.buffer,
+      0,
+      bytes.length - (bytes.length % 2),
+    );
+    const samples = new Float32Array(view.byteLength / 2);
+    for (let i = 0; i < samples.length; i++)
+      samples[i] = view.getInt16(i * 2, true) / 0x8000;
+    ctx = new AudioContext();
+    const buffer = ctx.createBuffer(1, samples.length, rate);
+    buffer.copyToChannel(samples, 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => void ctx?.close().catch(() => {});
+    source.start();
+  })().catch(() => {});
+  return {
+    stop: () => {
+      controller.abort();
+      void ctx?.close().catch(() => {});
+    },
+  };
 }

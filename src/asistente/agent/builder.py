@@ -101,6 +101,39 @@ class SafeSummarization(SummarizationMiddleware):
         )
 
 
+VOICE_EFFORT = "low"
+
+
+def is_voice_turn() -> bool:
+    """El turno vino de la voz (`configurable.voz`): se responde con menos razonamiento."""
+    try:
+        from langgraph.config import get_config
+
+        return bool(get_config().get("configurable", {}).get("voz"))
+    except RuntimeError:  # fuera de un grafo
+        return False
+
+
+def with_low_effort(model: BaseChatModel) -> BaseChatModel:
+    """El mismo modelo con razonamiento bajo, si es de OpenAI por Responses API; si no,
+    sin cambios (un servidor local no tiene ese ajuste)."""
+    if getattr(model, "use_responses_api", False) and hasattr(model, "reasoning"):
+        reasoning = dict(getattr(model, "reasoning", None) or {})
+        reasoning["effort"] = VOICE_EFFORT
+        return model.model_copy(update={"reasoning": reasoning})
+    return model
+
+
+class VoiceEffort(AgentMiddleware):
+    """En los turnos de voz (8.2), el modelo principal razona poco: cada ronda tarda menos
+    y la respuesta hablada llega antes. El chat escrito y las tareas no cambian."""
+
+    async def awrap_model_call(self, request, handler):
+        if is_voice_turn():
+            request = request.override(model=with_low_effort(request.model))
+        return await handler(request)
+
+
 class ToolResultCap(AgentMiddleware):
     """Resume con el modelo rápido los resultados de herramientas demasiado grandes (5.4)."""
 
@@ -151,7 +184,7 @@ def build_agent(
     if privacy is not None and privacy.enabled:
         # Usos internos del modelo rápido (resúmenes, tope de resultados) también seudonimizados.
         fast_model = private_model(fast_model, privacy)
-    middleware: list[AgentMiddleware] = [system_prompt]
+    middleware: list[AgentMiddleware] = [system_prompt, VoiceEffort()]
     if memory_middleware is not None:
         # Antes de la privacidad: los recuerdos inyectados también salen seudonimizados.
         middleware.append(memory_middleware)

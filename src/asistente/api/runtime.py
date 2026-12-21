@@ -5,9 +5,11 @@ from dataclasses import dataclass
 
 from asistente.agent.builder import build_agent
 from asistente.agent.supervisor import build_supervisor
+from asistente.api.hud import HudPanels
 from asistente.api.threads import ThreadStore
 from asistente.audit.store import AuditStore, GuardAndAudit
 from asistente.connectors.agenda import build_agenda_tool
+from asistente.connectors.asignaciones import build_pending_tool
 from asistente.connectors.loader import ConnectorManager
 from asistente.connectors.monday_boards import load_boards, writable_board_ids
 from asistente.connectors.policy import Level
@@ -40,7 +42,9 @@ from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.research.tools import ResearchConfig, WebQuota, build_research_tool
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
+from asistente.voice.ack import AckClips
 from asistente.voice.dictation import Dictation
+from asistente.voice.eleven import ElevenSpeech
 from asistente.voice.speech import RealtimeSpeech
 from asistente.voice.whisper_server import WhisperConfig
 from asistente.web.fetch import PageReader
@@ -75,7 +79,9 @@ class Runtime:
     jobs: JobStore | None = None
     dictation: Dictation | None = None
     fast: ModelProfile | None = None
-    speech: RealtimeSpeech | None = None
+    speech: RealtimeSpeech | ElevenSpeech | None = None
+    hud: HudPanels | None = None
+    ack: AckClips | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -99,6 +105,7 @@ async def start_runtime(
     web_resolver=None,
     dictation_transport=None,
     speech_connect=None,
+    eleven_transport=None,
     progress=None,
 ) -> Runtime:
     step = progress or (lambda _text: None)  # pasos visibles en la pantalla de arranque
@@ -133,6 +140,17 @@ async def start_runtime(
         if agenda:
             # Una sola agenda (D12): el modelo no ve el listado por cuenta, solo la vista unificada.
             tools = [t for t in tools if not t.name.endswith("__list_events")] + [agenda]
+        if settings.monday_api_token and connectors.tool("get_board_items_page") is not None:
+            # Pendientes de Monday en una llamada (solo lectura) en vez de varias rondas.
+            pending_reader = MondayReader(
+                settings.monday_api_token.get_secret_value(), monday_transport
+            )
+            stack.push_async_callback(pending_reader.aclose)
+            pending = build_pending_tool(
+                pending_reader, load_boards(settings.config_dir), settings.timezone
+            )
+            if pending:
+                tools.append(pending)
         guard = build_guard(settings, connectors)
         step("Comprobando la capa de privacidad")
         privacy = build_privacy(settings, privacy_transport)
@@ -224,14 +242,27 @@ async def start_runtime(
                 dictation_transport,
             )
             stack.push_async_callback(dictation.aclose)
-        # Voz hablada (8.2): solo texto genérico hacia la Realtime API.
+        # Voz hablada (8.2): solo texto genérico hacia la síntesis (ElevenLabs u OpenAI).
         speech = None
-        if settings.voice_enabled and settings.openai_key:
+        if (
+            settings.voice_enabled
+            and settings.tts_provider == "elevenlabs"
+            and settings.eleven_api_key
+        ):
+            speech = ElevenSpeech(
+                settings.eleven_api_key.get_secret_value(),
+                settings.tts_model,
+                settings.tts_voice,
+                eleven_transport,
+            )
+            stack.push_async_callback(speech.aclose)
+        elif settings.voice_enabled and settings.openai_key:
             speech = RealtimeSpeech(
                 settings.openai_key,
                 settings.tts_model or "gpt-realtime-2.1-mini",
                 settings.tts_voice or "marin",
                 speech_connect,
+                WhisperConfig.load(settings.config_dir).acento_voz,
             )
         agent = build(
             settings,
@@ -276,7 +307,12 @@ async def start_runtime(
         dictation=dictation,
         fast=fast,
         speech=speech,
+        hud=HudPanels(agenda, meetings, settings.timezone),
+        ack=AckClips(speech, settings.data_dir / "voz") if speech else None,
     )
+    if rt.ack is not None and settings.voice_warm_ack:
+        # Las frases de acuse se sintetizan una vez y quedan en disco.
+        rt.ack.start_warm()
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()
     return rt
