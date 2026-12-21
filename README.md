@@ -13,7 +13,7 @@ Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GIT
 En macOS:
 
 ```sh
-brew install uv node
+brew install uv node llama.cpp whisper.cpp
 uv python install 3.12
 ```
 
@@ -176,6 +176,13 @@ Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen
 - **Proveedor:** la búsqueda de OpenAI, con el modelo rápido (`config/web.yaml`). SearXNG queda como opción (`proveedor: searxng` y `docker compose --profile searxng up`). Desde esta red los buscadores lo bloquean.
 - **Privacidad:** correos, teléfonos, cédulas, cuentas y montos se quitan de la consulta. Si la consulta lleva una persona u organización de la conversación, no sale sin tu aprobación (tarjeta "Buscar en la web con datos de la conversación").
 - **Lectura de páginas:** solo `https`, solo texto, hasta 5 MB. Nunca la red interna, ni siquiera tras una redirección.
+
+## Dictado local (micrófono en el chat)
+
+- **Qué hace:** el botón del micrófono, junto al cuadro de texto, graba lo que dices y lo transcribe **en tu Mac** con Whisper (whisper.cpp, Metal). El texto aparece en el cuadro para revisarlo antes de enviar. El audio no sale de la Mac ni se guarda.
+- **Cómo se usa:** pulsa el micrófono, habla y vuelve a pulsar para transcribir. `Esc` cancela. Hasta 2 minutos por dictado.
+- **Arranque:** `uv run asistente up` lo levanta junto con los demás modelos locales; o por separado con `uv run asistente whisper start|stop|status` (la primera vez descarga el modelo, ~0,9 GB).
+- **Ajustes:** `config/voice.yaml` (modelo, idioma y términos frecuentes que ayudan con nombres propios). El modelo se eligió con `scripts/bench_whisper.py`.
 
 ## Documentos (Word, PDF, Markdown y texto)
 

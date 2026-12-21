@@ -9,6 +9,7 @@ services:
       # Qwen local (privacidad, 11.2) corre nativo en la Mac, no en el contenedor.
       PRIVACY_LLM_URL: http://host.docker.internal:8790
       EMBEDDINGS_BASE_URL: http://host.docker.internal:8792
+      DICTATION_URL: http://host.docker.internal:8791   # dictado local (8.3)
       # Postgres + pgvector (D13). La contraseña llega como Docker secret, no en la URL.
       DATABASE_URL: postgresql://asistente@db:5432/asistente
       # Gestor del sandbox de código (7.8), solo en la red interna del compose.
@@ -42,6 +43,7 @@ services:
       - { source: privacy_llm_api_key, uid: "1000", mode: 0400 }
       - { source: postgres_password, uid: "1000", mode: 0400 }
       - { source: sandbox_api_key, uid: "1000", mode: 0400 }
+      - { source: whisper_api_key, uid: "1000", mode: 0400 }
 
   # Gestor del sandbox de código (7.8): el único servicio con acceso al motor de Docker.
   # Crea un contenedor sin red por conversación o tarea a partir de la imagen `sandbox-image`
@@ -116,4 +118,5 @@ secrets:
   privacy_llm_api_key: { environment: PRIVACY_LLM_API_KEY }
   postgres_password: { environment: POSTGRES_PASSWORD }
   sandbox_api_key: { environment: SANDBOX_API_KEY }
+  whisper_api_key: { environment: WHISPER_API_KEY }
 

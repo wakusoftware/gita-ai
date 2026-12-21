@@ -39,6 +39,8 @@ from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
+from asistente.voice.dictation import Dictation
+from asistente.voice.whisper_server import WhisperConfig
 from asistente.web.fetch import PageReader
 from asistente.web.search import OpenAIWebSearch, SearxngSearch, WebConfig
 from asistente.web.tools import build_web_tools
@@ -69,6 +71,7 @@ class Runtime:
     sandbox: SandboxClient | None = None
     files: FileStore | None = None
     jobs: JobStore | None = None
+    dictation: Dictation | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -90,6 +93,7 @@ async def start_runtime(
     sandbox_transport=None,
     web_transport=None,
     web_resolver=None,
+    dictation_transport=None,
     progress=None,
 ) -> Runtime:
     step = progress or (lambda _text: None)  # pasos visibles en la pantalla de arranque
@@ -201,6 +205,16 @@ async def start_runtime(
         if settings.agent_mode == "supervisor":
             # 7.5: supervisor con especialistas de solo lectura (en evaluación, apagado).
             build, extra = build_supervisor, {"connector_of": connectors.connector_of}
+        # Dictado local (8.3): whisper.cpp en la Mac. El audio no sale de la Mac.
+        dictation = None
+        if settings.whisper_api_key:
+            dictation = Dictation(
+                settings.dictation_url,
+                settings.whisper_api_key.get_secret_value(),
+                WhisperConfig.load(settings.config_dir),
+                dictation_transport,
+            )
+            stack.push_async_callback(dictation.aclose)
         agent = build(
             settings,
             main.model,
@@ -238,6 +252,7 @@ async def start_runtime(
         files=files,
         jobs=jobs,
         job_config=job_config,
+        dictation=dictation,
     )
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()

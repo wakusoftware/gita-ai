@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     # contenedor se alcanza por host.docker.internal (compose.yaml lo sobrescribe).
     privacy_llm_url: str = "http://127.0.0.1:8790"
     privacy_llm_api_key: SecretStr | None = None
+    # Dictado local (8.3): whisper.cpp nativo en la Mac; la clave es la ruta secreta.
+    dictation_url: str = "http://127.0.0.1:8791"
+    whisper_api_key: SecretStr | None = None
     secrets_dir: Path = Path("./secrets")
     oauth_callback_port: int = 8788  # inicio de sesión de Google (cliente Desktop app)
     calendar_write_enabled: bool = False

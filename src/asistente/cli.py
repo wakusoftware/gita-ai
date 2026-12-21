@@ -539,6 +539,7 @@ def up() -> None:
     settings = Settings()
     keychain.ensure_generated()
     _qwen_start(settings)
+    _whisper_start(settings)
     raise typer.Exit(keychain.compose(["up", "-d", "--build"]))
 
 
@@ -549,7 +550,56 @@ def down() -> None:
 
     code = keychain.compose(["down"])
     _qwen_stop(Settings())
+    _whisper_stop(Settings())
     raise typer.Exit(code)
+
+
+def _whisper_start(settings: Settings) -> None:
+    from asistente import keychain
+    from asistente.privacy.qwen_server import QwenServerError
+    from asistente.voice import whisper_server
+
+    keychain.ensure_generated()
+    cfg = whisper_server.WhisperConfig.load(settings.config_dir)
+    try:
+        msg = whisper_server.start(cfg, keychain.get("WHISPER_API_KEY"), settings.data_dir)
+        typer.echo(f" ✓ {msg}")
+    except QwenServerError as exc:
+        typer.echo(f" ✗ dictado local: {exc}")
+        typer.echo("   El asistente arranca sin dictado (el botón del micrófono queda apagado).")
+
+
+def _whisper_stop(settings: Settings) -> None:
+    from asistente.voice import whisper_server
+
+    if whisper_server.stop(settings.data_dir):
+        typer.echo(" ✓ whisper detenido")
+
+
+whisper_app = typer.Typer(help="Dictado local con whisper.cpp (spec 8.3).")
+app.add_typer(whisper_app, name="whisper", no_args_is_help=True)
+
+
+@whisper_app.command("start")
+def whisper_start() -> None:
+    """Arranca whisper-server en la Mac (descarga el modelo la primera vez)."""
+    _require_keychain()
+    _whisper_start(Settings())
+
+
+@whisper_app.command("stop")
+def whisper_stop() -> None:
+    _whisper_stop(Settings())
+
+
+@whisper_app.command("status")
+def whisper_status() -> None:
+    from asistente import keychain
+    from asistente.voice import whisper_server
+
+    cfg = whisper_server.WhisperConfig.load(Settings().config_dir)
+    ok = whisper_server.healthy(cfg, keychain.get("WHISPER_API_KEY") or "")
+    typer.echo(f"{'✓' if ok else '✗'} whisper ({cfg.file}) en {cfg.url}")
 
 
 qwen_app = typer.Typer(help="Modelos locales en llama.cpp: detector Qwen y embeddings.")

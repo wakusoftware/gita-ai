@@ -28,11 +28,13 @@ from asistente.jobs.store import CANCELADA, FALLIDA
 from asistente.jobs.store import parse as parse_iso
 from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
+from asistente.voice.dictation import DictationError
 
 log = logging.getLogger(__name__)
 
 RuntimeFactory = Callable[[Settings], Awaitable[Runtime]]
 JOBS_WAIT_S = 25
+MAX_DICTATION_BYTES = 6_000_000  # ~3 min de WAV mono de 16 kHz
 TOKEN_PLACEHOLDER = "__SESSION_TOKEN__"
 MAX_MESSAGE_CHARS = 8_000
 
@@ -170,6 +172,22 @@ def create_app(
 
     auth = [Depends(require_token)]
 
+    @app.post("/api/transcribe", dependencies=auth)
+    async def transcribe(request: Request, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """Dictado local (8.3): WAV mono de 16 kHz → texto. Ni el audio ni el texto se
+        guardan aquí: el texto vuelve al cuadro del chat para que el usuario lo revise."""
+        if rt.dictation is None:
+            raise HTTPException(503, "El dictado local no está configurado.")
+        body = await request.body()
+        if len(body) > MAX_DICTATION_BYTES:
+            raise HTTPException(413, "El dictado es demasiado largo.")
+        try:
+            return {"texto": await rt.dictation.transcribe(body)}
+        except DictationError as exc:
+            raise HTTPException(
+                422 if "WAV" in str(exc) or "supera" in str(exc) else 503, str(exc)
+            ) from exc
+
     @app.get("/api/status", dependencies=auth)
     async def status(rt: Runtime = Depends(runtime)) -> dict[str, Any]:
         detector = rt.privacy.detector
@@ -180,6 +198,7 @@ def create_app(
         ):
             await detector.health()  # vuelve a probar si Qwen estaba caído
         return {
+            "dictation": await rt.dictation.health() if rt.dictation else {"ok": False},
             "sandbox": await _sandbox_status(rt),
             "privacy": rt.privacy.status(),
             "storage": {"database": rt.database, "memory": rt.memory_status},

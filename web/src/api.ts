@@ -73,6 +73,7 @@ export type Status = {
   user?: string | null;
   privacy?: PrivacyStatus;
   sandbox?: SandboxStatus;
+  dictation?: { ok: boolean; modelo?: string; latencia_ms?: number | null };
   storage?: {
     database: string;
     memory: { ok: boolean; detail: string } | null;
@@ -152,6 +153,21 @@ async function get<T>(path: string): Promise<T> {
   checkSession(r);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return r.json() as Promise<T>;
+}
+
+// Dictado local (8.3): WAV de 16 kHz → texto, transcrito en la Mac.
+export async function transcribe(wav: Blob): Promise<string> {
+  const r = await fetch("/api/transcribe", {
+    method: "POST",
+    headers: { "Content-Type": "audio/wav", "X-Session-Token": TOKEN },
+    body: wav,
+  });
+  checkSession(r);
+  if (!r.ok) {
+    const detail = await r.json().catch(() => null);
+    throw new Error(detail?.detail ?? `El dictado falló (${r.status}).`);
+  }
+  return ((await r.json()) as { texto: string }).texto;
 }
 
 // Archivos generados: se piden con la cabecera de sesión y se muestran como blob local.

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { DictationButton } from "./Dictation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -50,6 +58,7 @@ export default function App() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
+  const [dictationError, setDictationError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
@@ -109,6 +118,15 @@ export default function App() {
     }
   }, [threadId]);
   const restoredOnce = useRef(false);
+  const textarea = useRef<HTMLTextAreaElement | null>(null);
+  // El cuadro crece con el texto (escrito o dictado) hasta 5 líneas; luego hace scroll.
+  useLayoutEffect(() => {
+    const el = textarea.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+    el.scrollTop = el.scrollHeight;
+  }, [input, view]);
 
   // Deja de seguir el turno en pantalla sin detenerlo: el asistente termina en el servidor.
   const detach = () => {
@@ -280,7 +298,10 @@ export default function App() {
       () => setNotices((prev) => prev.filter((x) => x.key !== key)),
       10000,
     );
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
       const note = new Notification(n.text, {
         body: n.run.titulo,
         tag: n.run.id,
@@ -314,9 +335,11 @@ export default function App() {
     const all: GeneratedFile[] = [];
     for (const t of turns)
       if (t.role === "assistant")
-        for (const tool of t.tools) for (const f of tool.files ?? []) all.push(f);
+        for (const tool of t.tools)
+          for (const f of tool.files ?? []) all.push(f);
     for (const f of all)
-      if (f.tipo === "documento" && f.serie) last.set(`${f.serie}:${f.version ?? 1}`, f.id);
+      if (f.tipo === "documento" && f.serie)
+        last.set(`${f.serie}:${f.version ?? 1}`, f.id);
     return new Set(
       all
         .filter(
@@ -360,7 +383,9 @@ export default function App() {
           {tasks.waiting > 0 ? (
             <span className="badge">{tasks.waiting} por aprobar</span>
           ) : (
-            tasks.active > 0 && <span className="badge calm">{tasks.active} en curso</span>
+            tasks.active > 0 && (
+              <span className="badge calm">{tasks.active} en curso</span>
+            )
           )}
         </button>
         <button
@@ -398,7 +423,9 @@ export default function App() {
               onClick={() => void openThread(t.id)}
               title={t.running ? `${t.title}\n(trabajando…)` : t.title}
             >
-              {t.running && <span className="working-dot" aria-label="trabajando" />}
+              {t.running && (
+                <span className="working-dot" aria-label="trabajando" />
+              )}
               {t.title}
             </button>
           ))}
@@ -497,11 +524,10 @@ export default function App() {
                 }}
               >
                 <textarea
+                  ref={textarea}
                   value={input}
                   onChange={(e) => {
                     setInput(e.target.value);
-                    e.target.style.height = "auto";
-                    e.target.style.height = `${e.target.scrollHeight}px`;
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
@@ -513,26 +539,48 @@ export default function App() {
                   rows={1}
                   disabled={busy}
                 />
-                {busy ? (
-                  <button
-                    type="button"
-                    className="send stop"
-                    onClick={stop}
-                    title="Detener"
-                  >
-                    <Icon d={ICONS.stop} />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className="send"
-                    disabled={!input.trim()}
-                    title="Enviar (Enter)"
-                  >
-                    <Icon d={ICONS.send} />
-                  </button>
-                )}
+                <div className="composer-actions">
+                  <DictationButton
+                    enabled={!!status?.dictation?.ok}
+                    disabled={busy}
+                    onText={(text) => {
+                      setDictationError(null);
+                      setInput((prev) =>
+                        prev.trim() ? `${prev.trimEnd()} ${text}` : text,
+                      );
+                      textarea.current?.focus();
+                    }}
+                    onError={setDictationError}
+                  />
+                  {busy ? (
+                    <button
+                      type="button"
+                      className="send stop"
+                      onClick={stop}
+                      title="Detener"
+                    >
+                      <Icon d={ICONS.stop} />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="send"
+                      disabled={!input.trim()}
+                      title="Enviar (Enter)"
+                    >
+                      <Icon d={ICONS.send} />
+                    </button>
+                  )}
+                </div>
               </form>
+              {dictationError && (
+                <div className="dictation-error" role="alert">
+                  {dictationError}
+                  <button type="button" onClick={() => setDictationError(null)}>
+                    ×
+                  </button>
+                </div>
+              )}
               <div className="disclaimer">
                 El asistente puede equivocarse: verifica en la fuente lo
                 importante. Shift+Enter para nueva línea.
@@ -983,7 +1031,8 @@ function formatBytes(n: number): string {
 
 // Los mensajes internos de las tareas en segundo plano se muestran compactos: la instrucción
 // completa queda plegada y el aviso de límite, como una nota.
-const TASK_RE = /^\[Tarea en segundo plano: «([^»]*)»\]\n([\s\S]*?)\n\n\(Trabajas sin el usuario delante[\s\S]*$/;
+const TASK_RE =
+  /^\[Tarea en segundo plano: «([^»]*)»\]\n([\s\S]*?)\n\n\(Trabajas sin el usuario delante[\s\S]*$/;
 const LIMIT_RE = /^\[Sistema\] La tarea se detuvo: ([^.]*)\./;
 
 function UserMessage({ text, run }: { text: string; run?: JobRun }) {
@@ -998,7 +1047,9 @@ function UserMessage({ text, run }: { text: string; run?: JobRun }) {
             Tarea en segundo plano: <strong>{task[1]}</strong>
           </span>
           {estado && (
-            <span className={`task-state ${estado}`}>{STATE_LABELS[estado]}</span>
+            <span className={`task-state ${estado}`}>
+              {STATE_LABELS[estado]}
+            </span>
           )}
         </div>
         <details>

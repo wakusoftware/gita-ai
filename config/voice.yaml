@@ -1,0 +1,14 @@
+# Voz (spec 8). Dictado local en el chat (8.3): whisper.cpp nativo en la Mac (Metal).
+# El audio no sale de la Mac. Modelo elegido con `scripts/bench_whisper.py`.
+dictado:
+  file: ggml-large-v3-turbo-q8_0.bin
+  download_url: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin
+  models_dir: ~/Library/Caches/gita-ai/models
+  port: 8791
+  idioma: es
+  hilos: 4
+  max_segundos: 120          # duración máxima de un dictado
+  # Ayuda al transcriptor con nombres propios (proyectos, áreas, personas frecuentes).
+  terminos: >-
+    Banco Central de Venezuela, BCV, GITA, GSI, Monday, Carbonio, Plaud, SOC,
+    PCO-GSI, Asignaciones, Core Bancario, PMTI, PEI, Tars

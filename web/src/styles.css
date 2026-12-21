@@ -148,15 +148,19 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
 /* Composición */
 .composer-wrap { flex: none; padding: 8px 0 14px; }
 .composer {
-  display: flex; align-items: flex-end; gap: 8px;
-  padding: 10px 10px 10px 18px; border: 1px solid var(--border-strong); border-radius: 22px;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 12px 10px 8px 18px; border: 1px solid var(--border-strong); border-radius: 22px;
   background: var(--panel); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
 }
 .composer:focus-within { border-color: #5a5a54; }
 .composer textarea {
-  flex: 1; resize: none; border: 0; background: transparent; outline: none;
-  padding: 6px 0; max-height: 240px; line-height: 1.5; font-size: 1em;
+  /* flex: none: en la columna, flex: 1 ignora la altura calculada y deja una línea. */
+  flex: none; width: 100%; box-sizing: border-box; resize: none; border: 0; background: transparent; outline: none;
+  padding: 4px 8px 4px 0; line-height: 1.5; font-size: 1em; font-family: inherit; color: inherit;
+  min-height: 1.5em; max-height: calc(1.5em * 5 + 8px); overflow-y: auto;
 }
+.composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.composer-actions .mode-toggle, .composer-actions .dictate { align-self: center; margin: 0; }
 .composer textarea::placeholder { color: var(--muted); }
 .send {
   display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%;
@@ -338,3 +342,25 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
 .sub-calls li { margin: 2px 0; }
 .sub-calls { margin: 4px 0 4px 18px; padding: 0; list-style: none; font-size: 0.92em; }
 .sub-calls li { margin: 2px 0; }
+/* Dictado local (8.3) */
+.dictate { display: flex; align-items: center; justify-content: center; align-self: flex-end;
+  min-width: 34px; height: 34px; margin: 0 6px 4px 0; padding: 0 8px; border-radius: 999px;
+  border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
+.dictate svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dictate:hover:not(:disabled) { color: inherit; border-color: var(--border, rgba(255,255,255,0.15)); }
+.dictate:disabled { opacity: 0.4; cursor: default; }
+.dictate.recording { color: #e5484d; border-color: rgba(229, 72, 77, 0.6);
+  background: rgba(229, 72, 77, 0.08); font-size: 0.8em; font-variant-numeric: tabular-nums; }
+.dictate-time { display: flex; align-items: center; gap: 6px; }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d;
+  animation: rec-pulse 1.2s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.3; } }
+.dictate-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted);
+  border-top-color: transparent; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.dictation-error { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 6px auto 0; max-width: 800px; padding: 6px 10px; border-radius: 8px; font-size: 0.85em;
+  color: #e5484d; background: rgba(229, 72, 77, 0.08); }
+.dictation-error button { background: none; border: 0; color: inherit; cursor: pointer; }
+
