@@ -40,6 +40,7 @@ from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
 from asistente.voice.dictation import Dictation
+from asistente.voice.speech import RealtimeSpeech
 from asistente.voice.whisper_server import WhisperConfig
 from asistente.web.fetch import PageReader
 from asistente.web.search import OpenAIWebSearch, SearxngSearch, WebConfig
@@ -72,6 +73,8 @@ class Runtime:
     files: FileStore | None = None
     jobs: JobStore | None = None
     dictation: Dictation | None = None
+    fast: ModelProfile | None = None
+    speech: RealtimeSpeech | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -94,6 +97,7 @@ async def start_runtime(
     web_transport=None,
     web_resolver=None,
     dictation_transport=None,
+    speech_connect=None,
     progress=None,
 ) -> Runtime:
     step = progress or (lambda _text: None)  # pasos visibles en la pantalla de arranque
@@ -215,6 +219,15 @@ async def start_runtime(
                 dictation_transport,
             )
             stack.push_async_callback(dictation.aclose)
+        # Voz hablada (8.2): solo texto genérico hacia la Realtime API.
+        speech = None
+        if settings.voice_enabled and settings.openai_key:
+            speech = RealtimeSpeech(
+                settings.openai_key,
+                settings.tts_model or "gpt-realtime-2.1-mini",
+                settings.tts_voice or "marin",
+                speech_connect,
+            )
         agent = build(
             settings,
             main.model,
@@ -253,6 +266,8 @@ async def start_runtime(
         jobs=jobs,
         job_config=job_config,
         dictation=dictation,
+        fast=fast,
+        speech=speech,
     )
     if indexer is not None and settings.knowledge_indexing:
         indexer.start()

@@ -364,3 +364,26 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
   color: #e5484d; background: rgba(229, 72, 77, 0.08); }
 .dictation-error button { background: none; border: 0; color: inherit; cursor: pointer; }
 
+/* Voz (8.2): botón con un pequeño orbe que muestra escuchando / pensando / hablando. */
+.voice-btn { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--border, rgba(255,255,255,0.15));
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 0.8em; }
+.voice-btn:disabled { opacity: 0.4; cursor: default; }
+.voice-btn:hover:not(:disabled) { color: inherit; }
+.voice-orb { display: flex; align-items: center; gap: 2px; height: 14px; }
+.voice-orb i { display: block; width: 3px; height: 6px; border-radius: 2px; background: currentColor; }
+.voice-orb i:nth-child(2) { height: 12px; }
+.voice-btn.listening { color: #e5484d; border-color: rgba(229, 72, 77, 0.6);
+  background: rgba(229, 72, 77, 0.08); }
+.voice-btn.speaking { color: #4fb3d9; border-color: rgba(79, 179, 217, 0.6);
+  background: rgba(79, 179, 217, 0.08); }
+.voice-btn.thinking, .voice-btn.transcribing { color: #d97757; }
+.voice-btn.listening .voice-orb i, .voice-btn.speaking .voice-orb i {
+  animation: voice-bar 0.9s ease-in-out infinite; }
+.voice-btn .voice-orb i:nth-child(2) { animation-delay: 0.15s; }
+.voice-btn .voice-orb i:nth-child(3) { animation-delay: 0.3s; }
+.voice-btn.thinking .voice-orb i { animation: voice-dot 1.2s ease-in-out infinite; }
+@keyframes voice-bar { 50% { height: 14px; } }
+@keyframes voice-dot { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .voice-orb i { animation: none !important; } }
+@media (max-width: 640px) { .voice-label { display: none; } }

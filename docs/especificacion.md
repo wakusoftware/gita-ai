@@ -45,7 +45,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 | Red | Con salida a internet | Interna; observabilidad solo visible desde adentro |
 | Fuentes | Google Calendar (dos cuentas), Monday, Plaud, **Carbonio (correo, chat, archivos)** | Se suman Grafana, ServiceDesk Plus, Stellar Cyber |
 | Modelo | API en la nube (OpenAI; la fábrica admite también Claude) | Modelo local detrás de una API compatible con OpenAI |
-| Voz | GPT-Live 1.2 (OpenAI) con razonamiento delegado al backend | Voz local |
+| Voz | Whisper local + backend + síntesis por la Realtime API (texto genérico) | Síntesis local |
 | Persistencia | Postgres + pgvector en el mismo `docker compose` | Postgres del banco |
 | Usuarios | Uno | Uno o pocos, con SSO |
 
@@ -66,7 +66,7 @@ Un asistente personal para un ejecutivo de tecnología que:
 |---|---|---|---|
 | D1 | Modelo principal | **Decidido:** OpenAI (`gpt-6.3-astra` principal desde 2026-12-19, antes `gpt-6.2-sol`; `gpt-6-luna` rápido). Claude queda como alternativa configurable | `LLM_PROVIDER` en `.env` |
 | D2 | Voz | **Decidido:** OpenAI. Transcripción con `gpt-transcribe`; síntesis con `gpt-realtime-2.1-mini` por la Realtime API (sección 8.1) | `STT_*` / `TTS_*` |
-| D3 | Modo de voz | **Decidido (0.6):** GPT-Live 1.2 con *client delegation*: GPT-Live conversa y el backend razona con sus políticas y aprobaciones. La cadena transcribir → agente → sintetizar queda como alternativa para la voz local de la Fase 2 | Sección 8 |
+| D3 | Modo de voz | **Revisado (2026-12-21, decisión del dueño):** cadena **Whisper local → backend → síntesis por la Realtime API** con texto genérico. El audio no sale de la Mac y toda consulta pasa por el backend. GPT-Live 1.2 (decidido en 0.6) queda descartado por ahora: recibe el audio sin seudonimizar y no se le puede obligar a delegar siempre | Sección 8 |
 | D4 | Cuentas de Google del calendario | **Decidido:** cuentas personales de Gmail (sin Workspace ni administrador) | Sección 6.3 |
 | D5 | Monday | Autenticación con token personal de API | Sección 6.2 |
 | D6 | Plaud | Servidor MCP oficial de Plaud con inicio de sesión OAuth | Sección 6.4 |
@@ -121,8 +121,9 @@ Regla transversal: **toda cifra, fecha o estado proviene de una llamada a herram
 ```mermaid
 flowchart TB
   U[Usuario: navegador en localhost] --> UI[Interfaz web: chat, HUD, aprobaciones, briefing]
-  U <-->|WebRTC| GL[GPT-Live 1.2: voz]
-  GL <-->|client delegation| API
+  U -->|audio, solo en la Mac| WH[Whisper local: transcripción]
+  WH --> API
+  API -->|texto genérico| TTS[Realtime API: síntesis de voz]
   UI --> API[Backend FastAPI]
   API --> SUP[Supervisor LangGraph]
   SUP --> SA1[Subagente agenda y reuniones]
@@ -165,7 +166,7 @@ flowchart TB
 | Persistencia | Postgres 17 + pgvector (servicio de `docker compose`); SQLite solo en pruebas | Una sola base para estado, auditoría, memoria y vectores; la misma de la Fase 2 |
 | Memoria | *Store* de LangGraph sobre pgvector, embeddings locales (Qwen3-Embedding en llama.cpp) | Memoria de largo plazo con extracción, actualización y búsqueda (7.6) |
 | Sandbox | Gestor propio + contenedores Docker sin red con kernel de IPython (7.8) | Ejecutar código de análisis aislado del backend y de los secretos |
-| Voz | GPT-Live 1.2 por WebRTC con *client delegation* (8) | Voz natural full-duplex; el razonamiento sigue en el backend |
+| Voz | Whisper local → backend → Realtime API (8) | El audio no sale de la Mac; toda consulta pasa por el backend con sus controles |
 | Interfaz | React + Vite + TypeScript | Web hoy, desplegable mañana |
 | Programador | APScheduler | Briefing diario y tareas programadas |
 | Calidad | `ruff`, `pytest` | — |
@@ -708,7 +709,15 @@ Implementación (H6, entrega 2):
 
 ## 8. Voz
 
-### 8.1 Diseño (D3, decidido en 0.6)
+### 8.1 Diseño (D3, revisado el 2026-12-21)
+
+**Decisión vigente: cadena local.** Pulsar para hablar → **Whisper local** (8.3, el audio no sale de la Mac) → el texto entra al chat como un mensaje normal (seudonimización, herramientas, aprobaciones, auditoría) → el backend arma la **respuesta hablada genérica** (8.2) → **síntesis por la Realtime API** (`TTS_MODEL`, `TTS_VOICE`) → el navegador la reproduce a medida que llega.
+
+- Implementación (H7, entrega 2): `src/asistente/voice/spoken.py` (resumen hablado: la respuesta se seudonimiza con la bóveda de la conversación, el modelo rápido solo ve fichas y el resultado **no se rehidrata**; un filtro final quita fichas, cifras, enlaces y formato), `speech.py` (Realtime API por WebSocket, PCM 24 kHz en trozos; la conexión se abre mientras se prepara el resumen), `POST /api/voice/speak` y el botón «Voz» del chat (Ctrl+Espacio).
+- Medición (evaluación real, `tests/evals/test_voice_eval.py`): primer audio a unos **2 s** después de terminar la respuesta en pantalla; resúmenes de una a tres frases.
+- Por qué no GPT-Live (verificado en su documentación al construir): recibe el audio del usuario sin seudonimizar; decide él cuándo delegar (no se puede forzar en cada turno), así que podría responder sin las fuentes ni los controles del backend; el evento de delegación no trae el texto pedido. Se puede retomar si cambian esas condiciones.
+
+**Diseño anterior (0.6), descartado por ahora:**
 
 **GPT-Live 1.2 con *client delegation*** (verificar API y precios al construir: `/v1/live/sessions`, WebRTC en el navegador):
 
@@ -721,7 +730,7 @@ micrófono ⇄ WebRTC ⇄ GPT-Live 1.2 (voz) ⇄ client delegation ⇄ backend (
 - La clave de OpenAI nunca llega al navegador: el backend emite credenciales efímeras de sesión.
 - Costo de referencia (a verificar): USD 0,05 por minuto activo de audio y 0,02 en espera, más el consumo del modelo del backend.
 
-**Alternativa conservada:** la cadena `SpeechToText` (`gpt-transcribe`) → agente → `TextToSpeech`, detrás de interfaces, para la voz local de la Fase 2 o si GPT-Live no está disponible. El audio sigue viajando a OpenAI en ambos casos (sección 11).
+**Fase 2:** la síntesis también local (sin salida a OpenAI) detrás de la misma interfaz (`RealtimeSpeech`).
 
 ### 8.2 Comportamiento
 
@@ -923,7 +932,7 @@ API del backend (mínima):
    - **`calcular`:** el modelo opera con fichas de montos; la operación se ejecuta localmente con los valores reales y el resultado vuelve oculto.
    - **Herramientas de inspección:** `asistente privacy preview "texto"` muestra lo que recibiría el modelo; `PRIVACY_ENABLED=false` desactiva la capa para comparar calidad.
 4. **Embeddings (H4):** se calculan con un modelo local; no se envían textos en claro a OpenAI para indexar.
-5. **Voz (H7):** el audio del usuario va a OpenAI sin seudonimizar (límite conocido). Las respuestas habladas son genéricas, sin nombres ni cifras; el detalle aparece solo en pantalla.
+5. **Voz (H7):** el audio del usuario no sale de la Mac (Whisper local). A OpenAI solo va la respuesta hablada, genérica: sin nombres ni cifras, sin rehidratar; el detalle aparece solo en pantalla.
 
 **Verificación:** una evaluación de detección (corpus tipo BCV: recall de lo sembrado, conservación de términos comunes y latencia, Qwen frente a spaCy) y una evaluación con el modelo real captura el cuerpo de cada petición HTTP a OpenAI y exige que ninguno de los datos sembrados (nombres, correos, identidad del dueño, montos) aparezca, a la vez que comprueba que el usuario ve los valores reales.
 
@@ -951,12 +960,9 @@ LLM_ZONE=external                   # external | internal
 
 # Voz
 VOICE_ENABLED=true
-STT_PROVIDER=openai                 # voz conversacional (8.1)
-STT_MODEL=gpt-transcribe
-DICTATION_URL=http://host.docker.internal:8791   # whisper.cpp local, dictado en el chat (8.3)
+DICTATION_URL=http://host.docker.internal:8791   # whisper.cpp local: dictado y voz (8.1, 8.3)
 TTS_PROVIDER=openai
-VOICE_MODEL=gpt-live-1.2             # GPT-Live con client delegation (8.1)
-TTS_MODEL=gpt-realtime-2.1-mini     # solo para la cadena alternativa
+TTS_MODEL=gpt-realtime-2.1-mini     # síntesis de la respuesta hablada, por la Realtime API
 TTS_VOICE=marin
 OPENAI_API_KEY=
 
@@ -1018,7 +1024,7 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H5 | Plaud + índice de reuniones enlazado al calendario | CU-04 y CU-06; CU-01 combina todas las fuentes |
 | H6 | **Supervisor multi-agente** (7.5), **tareas de hasta 24 h** (7.7), **sandbox** (7.8) y **documentos Word, PDF, Markdown y texto** (7.10) | Evaluaciones sin regresión; una tarea larga sobrevive a un reinicio; el sandbox no tiene red; CU-12 con plantilla, vista previa, visor, versiones y descarga; gráficos de matplotlib/scikit-learn en el chat y en documentos; todo auditado |
 | H6b | **Búsqueda web e investigación profunda** (7.11) | CU-13 y CU-14; consultas con datos internos solo tras aprobación; `leer_pagina` no alcanza direcciones internas; informe con citas exportable; cero datos sembrados en consultas sin aprobar |
-| H7 | **Voz con GPT-Live** (8.1), **dictado local con Whisper** (8.3) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; dictado en el chat sin que el audio salga de la Mac; latencia medida |
+| H7 | **Voz con Whisper local y síntesis por la Realtime API** (8.1), **dictado local con Whisper** (8.3) y modo HUD (10.2) | CU-09 en ambos modos; las herramientas pasan por el backend; dictado en el chat sin que el audio salga de la Mac; latencia medida |
 | H8 | Briefing y cruce de compromisos | CU-07 y CU-08; briefing programado como pantalla de inicio del HUD |
 | H9 | Endurecimiento | Evaluaciones de la sección 14; imagen reducida y revisada; instalación desde cero con Docker |
 
@@ -1056,7 +1062,7 @@ No se construye ahora. Se documenta para que la Fase 1 no lo impida.
 |---|---|
 | Despliegue | Kubernetes del banco, accesible solo desde la red interna |
 | Modelo | Local, servido con API compatible con OpenAI (`LLM_PROVIDER=openai_compatible`, `LLM_ZONE=internal`) |
-| Voz | GPT-Live sigue en OpenAI aunque el razonamiento sea local; si el audio no puede salir, motores locales con la cadena alternativa (8.1) |
+| Voz | La transcripción ya es local; la síntesis pasa a un motor local detrás de la misma interfaz (8.1) |
 | Sandbox | Kubernetes Agent Sandbox u OpenSandbox sobre el clúster, con runtime aislado (gVisor o Kata) |
 | Conectores nuevos | Grafana, ServiceDesk Plus, Stellar Cyber, todos con `zone: internal` y solo lectura al inicio. Carbonio ya está en la Fase 1 (D11) y pasaría a `internal` con el modelo local |
 | Persistencia | Postgres |

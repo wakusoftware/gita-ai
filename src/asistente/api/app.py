@@ -5,11 +5,12 @@ import inspect
 import json
 import logging
 import secrets
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -29,6 +30,8 @@ from asistente.jobs.store import parse as parse_iso
 from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
 from asistente.voice.dictation import DictationError
+from asistente.voice.speech import RATE, SpeechError
+from asistente.voice.spoken import APPROVAL, ERROR, FALLBACK, spoken_summary
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +63,10 @@ class Decision(BaseModel):
         if self.message:
             out["message"] = self.message
         return out
+
+
+class SpeakRequest(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=64)
 
 
 class MemoryEdit(BaseModel):
@@ -172,6 +179,54 @@ def create_app(
 
     auth = [Depends(require_token)]
 
+    @app.post("/api/voice/speak", dependencies=auth)
+    async def voice_speak(body: SpeakRequest, rt: Runtime = Depends(runtime)) -> StreamingResponse:
+        """Respuesta hablada del último turno (8.2): resumen genérico, sin nombres ni cifras
+        (11.2), sintetizado por la Realtime API. PCM 16 bits mono 24 kHz, en trozos."""
+        if rt.speech is None:
+            raise HTTPException(503, "La voz no está configurada.")
+        if not await rt.threads.exists(body.thread_id):
+            raise HTTPException(404, "Conversación no encontrada.")
+        if turns.running(body.thread_id):
+            raise HTTPException(409, "El turno sigue en curso.")
+        started = time.monotonic()
+
+        async def prepare() -> str:
+            if await _pending(rt, body.thread_id):
+                return APPROVAL
+            answer = await _last_turn_answer(rt, body.thread_id)
+            try:
+                model = (rt.fast or rt.main).model
+                return await spoken_summary(answer, body.thread_id, rt.privacy, model)
+            except Exception:
+                log.exception("No se pudo preparar la respuesta hablada")
+                return FALLBACK if answer else ERROR
+
+        # El resumen y la conexión de voz se preparan a la vez.
+        summary = asyncio.ensure_future(prepare())
+        stream = rt.speech.stream(summary)
+        try:
+            first = await anext(stream)
+        except (StopAsyncIteration, SpeechError) as exc:
+            summary.cancel()
+            raise HTTPException(502, "La síntesis de voz no respondió.") from exc
+        text = summary.result()
+        log.info("Voz: primer audio %.2f s tras pedirla", time.monotonic() - started)
+
+        async def body_bytes():
+            yield first
+            try:
+                async for chunk in stream:
+                    yield chunk
+            except SpeechError:
+                log.warning("La síntesis de voz se cortó")
+
+        return StreamingResponse(
+            body_bytes(),
+            media_type="audio/pcm",
+            headers={"X-Voz-Texto": quote(text), "X-Voz-Rate": str(RATE)},
+        )
+
     @app.post("/api/transcribe", dependencies=auth)
     async def transcribe(request: Request, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
         """Dictado local (8.3): WAV mono de 16 kHz → texto. Ni el audio ni el texto se
@@ -199,6 +254,10 @@ def create_app(
             await detector.health()  # vuelve a probar si Qwen estaba caído
         return {
             "dictation": await rt.dictation.health() if rt.dictation else {"ok": False},
+            "voice": {
+                "ok": rt.speech is not None,
+                "modelo": rt.speech.model if rt.speech else None,
+            },
             "sandbox": await _sandbox_status(rt),
             "privacy": rt.privacy.status(),
             "storage": {"database": rt.database, "memory": rt.memory_status},
@@ -534,6 +593,20 @@ async def _audit_job(rt: Runtime, action: str, target: str) -> None:
             status="ok",
         )
     )
+
+
+async def _last_turn_answer(rt: Runtime, thread_id: str) -> str:
+    """El texto final del asistente en el último turno (después del último mensaje del
+    usuario), sin las llamadas a herramientas."""
+    state = await rt.agent.aget_state(_config(thread_id))
+    messages = list(state.values.get("messages", []))
+    parts: list[str] = []
+    for m in reversed(messages):
+        if isinstance(m, HumanMessage):
+            break
+        if isinstance(m, AIMessage) and m.text and not m.tool_calls:
+            parts.append(m.text)
+    return parts[0] if parts else ""
 
 
 async def _pending(rt: Runtime, thread_id: str) -> dict | None:

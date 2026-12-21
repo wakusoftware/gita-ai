@@ -3,7 +3,7 @@
 const metaToken = document
   .querySelector('meta[name="session-token"]')
   ?.getAttribute("content");
-const TOKEN =
+export const TOKEN =
   metaToken && metaToken !== "__SESSION_TOKEN__"
     ? metaToken
     : (import.meta.env.VITE_SESSION_TOKEN ?? "");
@@ -74,6 +74,7 @@ export type Status = {
   privacy?: PrivacyStatus;
   sandbox?: SandboxStatus;
   dictation?: { ok: boolean; modelo?: string; latencia_ms?: number | null };
+  voice?: { ok: boolean; modelo?: string };
   storage?: {
     database: string;
     memory: { ok: boolean; detail: string } | null;

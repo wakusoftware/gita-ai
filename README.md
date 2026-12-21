@@ -177,6 +177,12 @@ Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen
 - **Privacidad:** correos, teléfonos, cédulas, cuentas y montos se quitan de la consulta. Si la consulta lleva una persona u organización de la conversación, no sale sin tu aprobación (tarjeta "Buscar en la web con datos de la conversación").
 - **Lectura de páginas:** solo `https`, solo texto, hasta 5 MB. Nunca la red interna, ni siquiera tras una redirección.
 
+## Voz
+
+- **Qué hace:** el botón «Voz» (o Ctrl+Espacio) junto al cuadro del chat. Hablas, vuelves a pulsar y lo dicho se envía como mensaje. La respuesta completa aparece en pantalla y escuchas un resumen breve y genérico, sin nombres ni cifras. Pulsa «Cortar» para detenerlo.
+- **Privacidad:** tu voz se transcribe en la Mac (Whisper); a OpenAI solo va el resumen genérico, para sintetizarlo (`TTS_MODEL`, `TTS_VOICE` en `.env`).
+- Necesita el dictado local encendido (`asistente whisper start`).
+
 ## Dictado local (micrófono en el chat)
 
 - **Qué hace:** el botón del micrófono, junto al cuadro de texto, graba lo que dices y lo transcribe **en tu Mac** con Whisper (whisper.cpp, Metal). El texto aparece en el cuadro para revisarlo antes de enviar. El audio no sale de la Mac ni se guarda.

@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { DictationButton } from "./Dictation";
+import { DictationButton, VoiceButton, type VoiceState } from "./Dictation";
+import { speak, type Playback } from "./voice";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -255,9 +256,9 @@ export default function App() {
     }
   };
 
-  const send = async (text?: string) => {
+  const send = async (text?: string): Promise<string | null> => {
     const message = (text ?? input).trim();
-    if (!message || busy) return;
+    if (!message || busy) return null;
     if (text === undefined) setInput("");
     setTurns((prev) => [
       ...prev,
@@ -266,9 +267,45 @@ export default function App() {
     ]);
     const controller = new AbortController();
     abort.current = controller;
+    let thread = threadId;
     await run((apply) =>
-      streamChat(message, threadId, apply, controller.signal),
+      streamChat(
+        message,
+        threadId,
+        (e) => {
+          if (e.event === "thread") thread = e.data.id;
+          apply(e);
+        },
+        controller.signal,
+      ),
     );
+    return thread;
+  };
+
+  // Voz (8.2): lo dicho se envía como mensaje y la respuesta se escucha resumida.
+  const [voice, setVoice] = useState<VoiceState>("idle");
+  const playback = useRef<Playback | null>(null);
+  const talk = async (text: string) => {
+    if (!text.trim()) return setVoice("idle");
+    setVoice("thinking");
+    const thread = await send(text);
+    if (!thread) return setVoice("idle");
+    setVoice("speaking");
+    const p = speak(thread);
+    playback.current = p;
+    try {
+      await p.done;
+    } catch (e) {
+      setDictationError(e instanceof Error ? e.message : "La voz falló.");
+    } finally {
+      playback.current = null;
+      setVoice("idle");
+    }
+  };
+  const stopSpeaking = () => {
+    playback.current?.stop();
+    playback.current = null;
+    setVoice("idle");
   };
 
   const decide = async (decisions: Decision[], summary: string) => {
@@ -540,6 +577,21 @@ export default function App() {
                   disabled={busy}
                 />
                 <div className="composer-actions">
+                  <VoiceButton
+                    state={voice}
+                    enabled={!!status?.dictation?.ok && !!status?.voice?.ok}
+                    disabled={busy}
+                    onStart={() => {
+                      setDictationError(null);
+                      setVoice("listening");
+                    }}
+                    onUtterance={(text) => {
+                      if (text) void talk(text);
+                      else setVoice("idle");
+                    }}
+                    onStopSpeaking={stopSpeaking}
+                    onError={setDictationError}
+                  />
                   <DictationButton
                     enabled={!!status?.dictation?.ok}
                     disabled={busy}

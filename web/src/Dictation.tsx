@@ -118,7 +118,7 @@ export function DictationButton({
 }
 
 // Grabación con Web Audio: se acumulan muestras en float32 y al final se pasa a WAV de 16 kHz.
-class Recorder {
+export class Recorder {
   private chunks: Float32Array[] = [];
   private constructor(
     private ctx: AudioContext,
@@ -205,4 +205,112 @@ function encodeWav(samples: Float32Array, rate: number): Blob {
     view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
   return new Blob([buffer], { type: "audio/wav" });
+}
+
+// Voz (spec 8.2): pulsar para hablar. Se transcribe en la Mac, se envía como mensaje y la
+// respuesta se escucha resumida (genérica) mientras el detalle queda en pantalla.
+export type VoiceState =
+  "idle" | "listening" | "transcribing" | "thinking" | "speaking";
+
+export function VoiceButton({
+  state,
+  enabled,
+  disabled,
+  onStart,
+  onUtterance,
+  onStopSpeaking,
+  onError,
+}: {
+  state: VoiceState;
+  enabled: boolean;
+  disabled: boolean;
+  onStart: () => void;
+  onUtterance: (text: string) => void;
+  onStopSpeaking: () => void;
+  onError: (message: string) => void;
+}) {
+  const recorder = useRef<Recorder | null>(null);
+
+  const finish = async () => {
+    const rec = recorder.current;
+    recorder.current = null;
+    if (!rec) return;
+    try {
+      const wav = await rec.stop();
+      onUtterance(await transcribe(wav));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "No se pudo transcribir.");
+      onUtterance("");
+    }
+  };
+
+  const toggle = async () => {
+    if (state === "speaking") return onStopSpeaking();
+    if (state === "listening") return void finish();
+    if (state !== "idle") return;
+    try {
+      recorder.current = await Recorder.open();
+      onStart();
+    } catch {
+      onError(
+        "No hay permiso para usar el micrófono (configúralo en el navegador).",
+      );
+    }
+  };
+
+  // Atajo: Ctrl+Espacio empieza y termina de hablar (o corta la respuesta hablada).
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.code === "Space") {
+        e.preventDefault();
+        void toggleRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => () => recorder.current?.cancel(), []);
+
+  const titles: Record<VoiceState, string> = {
+    idle: enabled
+      ? "Hablar con el asistente (Ctrl+Espacio)"
+      : "Voz no disponible",
+    listening: "Escuchando… pulsa para enviar (Ctrl+Espacio)",
+    transcribing: "Transcribiendo…",
+    thinking: "Pensando…",
+    speaking: "Hablando… pulsa para cortar",
+  };
+  const blocked =
+    !enabled ||
+    (state === "idle" && disabled) ||
+    state === "transcribing" ||
+    state === "thinking";
+
+  return (
+    <button
+      type="button"
+      className={`voice-btn ${state}`}
+      disabled={blocked}
+      onClick={() => void toggle()}
+      title={titles[state]}
+      aria-label={titles[state]}
+    >
+      <span className="voice-orb" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="voice-label">
+        {state === "idle"
+          ? "Voz"
+          : state === "listening"
+            ? "Escuchando"
+            : state === "speaking"
+              ? "Cortar"
+              : "…"}
+      </span>
+    </button>
+  );
 }
