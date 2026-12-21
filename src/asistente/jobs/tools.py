@@ -1,6 +1,7 @@
 """`crear_tarea` (7.7): el asistente propone una tarea en segundo plano y la crea solo con la
 aprobación del usuario (la tarjeta de aprobación es su confirmación)."""
 
+from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field, field_validator
 
@@ -50,7 +51,7 @@ def build_job_tool(jobs: JobStore, config: JobConfig) -> BaseTool:
         recurrencia_texto: str | None = None,
     ) -> str:
         hilo = current_thread()
-        if hilo and await jobs.run_by_thread(hilo):
+        if hilo and await jobs.active_run_by_thread(hilo):
             return "Error: una tarea en segundo plano no puede crear otras tareas."
         plazo = min(plazo_horas, config.plazo_horas)
         job = await jobs.create(titulo, instruccion, hilo, plazo, recurrencia, recurrencia_texto)
@@ -74,3 +75,21 @@ def build_job_tool(jobs: JobStore, config: JobConfig) -> BaseTool:
         description=DESCRIPTION,
         args_schema=CrearTareaArgs,
     )
+
+
+class JobThreadTools(AgentMiddleware):
+    """Dentro de una tarea o investigación, el modelo no ve las herramientas que lanzan otras:
+    evita que la investigación se proponga a sí misma y quede esperando esa aprobación."""
+
+    HIDDEN = frozenset({"crear_tarea", "investigar"})
+
+    def __init__(self, jobs: JobStore):
+        super().__init__()
+        self.jobs = jobs
+
+    async def awrap_model_call(self, request: ModelRequest, handler):
+        thread = current_thread()
+        if thread and await self.jobs.active_run_by_thread(thread):
+            tools = [t for t in request.tools if getattr(t, "name", None) not in self.HIDDEN]
+            request = request.override(tools=tools)
+        return await handler(request)

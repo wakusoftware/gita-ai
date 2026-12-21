@@ -76,6 +76,31 @@ def render_system_prompt(settings: Settings, now: datetime | None = None) -> str
     )
 
 
+class SafeSummarization(SummarizationMiddleware):
+    """El resumen de LangChain recorta el historial empezando en un mensaje humano; en una
+    tarea en segundo plano solo hay uno (la instrucción), el recorte queda vacío y el
+    historial entero se reemplazaba por "Previous conversation was too long to summarize".
+    Aquí, si el recorte queda vacío, se recorta sin esa condición."""
+
+    def _trim_messages_for_summary(self, messages):
+        trimmed = super()._trim_messages_for_summary(messages)
+        if trimmed or not messages or self.trim_tokens_to_summarize is None:
+            return trimmed
+        from langchain_core.messages import trim_messages
+
+        return (
+            trim_messages(
+                messages,
+                max_tokens=self.trim_tokens_to_summarize,
+                token_counter=self.token_counter,
+                strategy="last",
+                allow_partial=True,
+                include_system=True,
+            )
+            or messages[-20:]
+        )
+
+
 class ToolResultCap(AgentMiddleware):
     """Resume con el modelo rápido los resultados de herramientas demasiado grandes (5.4)."""
 
@@ -134,7 +159,7 @@ def build_agent(
         # Después del prompt dinámico: también el prompt de sistema sale seudonimizado (11.2).
         middleware.append(PseudonymizationMiddleware(privacy))
     middleware += [
-        SummarizationMiddleware(
+        SafeSummarization(
             model=fast_model,
             trigger=("tokens", CONTEXT_TRIGGER_TOKENS),
             keep=("messages", 20),

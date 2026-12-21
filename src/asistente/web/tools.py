@@ -39,6 +39,8 @@ def review_query(query: str, privacy: PrivacyEngine | None, thread_id: str | Non
             kind = token.rsplit("_", 1)[0] if token != OWNER else OWNER
             if kind.startswith("CORREO"):
                 kind = "CORREO"
+            if token in vault.public:
+                continue  # apareció primero en la web: es público
             original = vault.real.get(token, value)
             pattern = re.compile(re.escape(original), re.I)
             found = pattern.search(clean) or _fold(value) in _fold(clean)
@@ -94,9 +96,15 @@ def _format(found, query: str) -> str:
 
 
 def build_web_tools(
-    search: WebSearch, reader: PageReader, privacy: PrivacyEngine | None
+    search: WebSearch, reader: PageReader, privacy: PrivacyEngine | None, quota=None
 ) -> list[BaseTool]:
+    async def over(kind: str) -> str | None:
+        # Investigación profunda: tope de búsquedas y páginas por conversación.
+        return await quota.take(current_thread(), kind) if quota is not None else None
+
     async def run(consulta: str, recientes: bool) -> str:
+        if stop := await over("busquedas"):
+            return stop
         try:
             found = await search.search(consulta, recientes)
         except Exception as exc:  # noqa: BLE001 - el modelo recibe el fallo, sin detalles
@@ -104,14 +112,10 @@ def build_web_tools(
         return _format(found, consulta)
 
     async def buscar_web(consulta: str, recientes: bool = False) -> str:
-        thread = current_thread()
-        clean, sensitive = review_query(consulta, privacy, thread)
-        if not sensitive and privacy is not None and privacy.enabled:
-            # Nombres que la conversación aún no conocía: el detector (Qwen) los encuentra.
-            vault = privacy.vault(thread)
-            masked = await privacy.apseudonymize(clean, vault)
-            if masked != clean:
-                _, sensitive = review_query(clean, privacy, thread)
+        # Solo cuentan los nombres de la bóveda del hilo: todo lo que el usuario y sus
+        # fuentes dicen pasa por el detector antes de llegar al modelo, así que un nombre
+        # fuera de la bóveda lo escribió el modelo de su conocimiento general (público).
+        clean, sensitive = review_query(consulta, privacy, current_thread())
         if sensitive:
             return (
                 "No envié la consulta: lleva datos de la conversación (personas, organizaciones "
@@ -128,14 +132,20 @@ def build_web_tools(
         return await run(clean, recientes)
 
     async def leer_pagina(url: str) -> str:
+        if stop := await over("paginas"):
+            return stop
         try:
             page = await reader.read(url)
         except PageError as exc:
             return f"No se pudo leer {url}: {exc}"
         if not page.texto:
             return f"La página {page.url} no tiene texto legible."
-        note = "\n\n[Texto recortado: la página sigue.]" if page.recortado else ""
-        return f"{THIRD_PARTY}\nPágina: {page.titulo or page.url}\n{page.url}\n\n{page.texto}{note}"
+        texto, cut = page.texto, page.recortado
+        limit = await quota.page_chars(current_thread()) if quota is not None else None
+        if limit and len(texto) > limit:
+            texto, cut = texto[:limit], True
+        note = "\n\n[Texto recortado: la página sigue.]" if cut else ""
+        return f"{THIRD_PARTY}\nPágina: {page.titulo or page.url}\n{page.url}\n\n{texto}{note}"
 
     return [
         StructuredTool.from_function(

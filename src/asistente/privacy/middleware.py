@@ -87,7 +87,13 @@ async def apseudonymize_messages(
     engine: PrivacyEngine, messages: list[BaseMessage], vault: Vault
 ) -> list[BaseMessage]:
     """Detección en paralelo con el detector configurado (Qwen) y reemplazo determinista."""
-    await engine.aregister([s for m in messages for s in message_strings(m)], vault)
+    texts, public = [], []
+    for m in messages:
+        strings = message_strings(m)
+        texts += strings
+        from_web = isinstance(m, ToolMessage) and m.name in WEB_TOOLS
+        public += [from_web] * len(strings)
+    await engine.aregister(texts, vault, public)
     return [pseudonymize_message(engine, m, vault, ner=False) for m in messages]
 
 
@@ -98,6 +104,10 @@ def rehydrate_message(engine: PrivacyEngine, msg: BaseMessage, vault: Vault) -> 
             {**c, "args": engine.rehydrate_obj(c["args"], vault)} for c in msg.tool_calls
         ]
     return msg.model_copy(update=update)
+
+
+# Resultados de la web pública (7.11): sus nombres nuevos se marcan como públicos.
+WEB_TOOLS = {"buscar_web", "buscar_web_con_datos", "leer_pagina"}
 
 
 class PseudonymizationMiddleware(AgentMiddleware):

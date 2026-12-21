@@ -59,6 +59,7 @@ export default function App() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
+  const [research, setResearch] = useState(false); // modo investigación profunda
   const [dictationError, setDictationError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -257,9 +258,13 @@ export default function App() {
   };
 
   const send = async (text?: string): Promise<string | null> => {
-    const message = (text ?? input).trim();
+    let message = (text ?? input).trim();
     if (!message || busy) return null;
     if (text === undefined) setInput("");
+    if (research && text === undefined) {
+      message = `${RESEARCH_PREFIX} ${message}`;
+      setResearch(false);
+    }
     setTurns((prev) => [
       ...prev,
       { role: "user", text: message },
@@ -394,6 +399,15 @@ export default function App() {
     if (threadId) void stopThread(threadId).catch(() => abort.current?.abort());
     else abort.current?.abort();
   };
+
+  // Si en la conversación abierta empieza a trabajar algo en segundo plano (p. ej. una
+  // investigación profunda lanzada desde aquí), se sigue en vivo sin recargar.
+  useEffect(() => {
+    if (busy || view !== "chat" || !threadId) return;
+    if (threads.some((t) => t.id === threadId && t.running))
+      void openThread(threadId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, busy, threadId, view]);
 
   // Mientras algún hilo trabaja, la lista se refresca para mostrar cuándo termina.
   const anyRunning = busy || threads.some((t) => t.running);
@@ -572,7 +586,11 @@ export default function App() {
                       void send();
                     }
                   }}
-                  placeholder="Escribe tu pregunta"
+                  placeholder={
+                    research
+                      ? "¿Qué quieres investigar a fondo?"
+                      : "Escribe tu pregunta"
+                  }
                   rows={1}
                   disabled={busy}
                 />
@@ -604,6 +622,16 @@ export default function App() {
                     }}
                     onError={setDictationError}
                   />
+                  <button
+                    type="button"
+                    className={research ? "mode-toggle on" : "mode-toggle"}
+                    onClick={() => setResearch((v) => !v)}
+                    disabled={busy}
+                    title="Investigación profunda: varias búsquedas y un informe con citas"
+                  >
+                    <Icon d={ICONS.research} />
+                    <span>Investigación profunda</span>
+                  </button>
                   {busy ? (
                     <button
                       type="button"
@@ -1084,7 +1112,8 @@ function formatBytes(n: number): string {
 // Los mensajes internos de las tareas en segundo plano se muestran compactos: la instrucción
 // completa queda plegada y el aviso de límite, como una nota.
 const TASK_RE =
-  /^\[Tarea en segundo plano: «([^»]*)»\]\n([\s\S]*?)\n\n\(Trabajas sin el usuario delante[\s\S]*$/;
+  /^\[(Tarea en segundo plano|Investigación profunda): «([^»]*)»\]\n([\s\S]*?)\n\n\(Trabajas sin el usuario delante[\s\S]*$/;
+const RESEARCH_PREFIX = "Investigación profunda:";
 const LIMIT_RE = /^\[Sistema\] La tarea se detuvo: ([^.]*)\./;
 
 function UserMessage({ text, run }: { text: string; run?: JobRun }) {
@@ -1096,7 +1125,7 @@ function UserMessage({ text, run }: { text: string; run?: JobRun }) {
         <div className="task-brief-head">
           <Icon d={estado === "terminada" ? ICONS.check : ICONS.tasks} />
           <span>
-            Tarea en segundo plano: <strong>{task[1]}</strong>
+            {task[1]}: <strong>{task[2]}</strong>
           </span>
           {estado && (
             <span className={`task-state ${estado}`}>
@@ -1105,12 +1134,22 @@ function UserMessage({ text, run }: { text: string; run?: JobRun }) {
           )}
         </div>
         <details>
-          <summary>Ver la instrucción</summary>
-          <p>{task[2]}</p>
+          <summary>
+            {task[1] === "Investigación profunda"
+              ? "Ver el plan"
+              : "Ver la instrucción"}
+          </summary>
+          <p>{task[3]}</p>
         </details>
       </div>
     );
   }
+  if (text.startsWith("Here is a summary of the conversation to date"))
+    return (
+      <div className="task-note">
+        La conversación anterior se resumió para ahorrar contexto.
+      </div>
+    );
   const limit = LIMIT_RE.exec(text);
   if (limit)
     return (
@@ -1155,6 +1194,7 @@ function fromStored(messages: StoredMessage[]): Turn[] {
 
 const ACTION_LABELS: Record<string, string> = {
   crear_tarea: "Crear tarea en segundo plano",
+  investigar: "Lanzar investigación profunda",
   buscar_web_con_datos: "Buscar en la web con datos de la conversación",
   create_item: "Crear asignación",
   change_item_column_values: "Actualizar asignación",
@@ -1376,13 +1416,35 @@ const FIELD_LABELS: Record<string, string> = {
   instruccion: "instrucción",
   plazo_horas: "plazo (horas)",
   recurrencia_texto: "se repite",
+  pregunta: "pregunta",
+  subpreguntas: "plan",
+  fuentes_internas: "fuentes internas",
+  documento: "documento",
 };
 
 function Field({ name, value }: { name: string; value: unknown }) {
   return (
     <>
       <dt>{name}</dt>
-      <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+      <dd>
+        {Array.isArray(value) ? (
+          <ol className="field-list">
+            {value.map((v, i) => (
+              <li key={i}>{String(v)}</li>
+            ))}
+          </ol>
+        ) : typeof value === "boolean" ? (
+          value ? (
+            "sí"
+          ) : (
+            "no"
+          )
+        ) : typeof value === "string" ? (
+          value
+        ) : (
+          JSON.stringify(value)
+        )}
+      </dd>
     </>
   );
 }
@@ -1390,6 +1452,8 @@ function Field({ name, value }: { name: string; value: unknown }) {
 const ICONS = {
   plus: "M12 5v14M5 12h14",
   tasks: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+  research:
+    "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35M8 11h6M11 8v6",
   memory:
     "M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10.3a3 3 0 0 0 1 4.9A3 3 0 0 0 9 19a3 3 0 0 0 3-1.5V5.5A3 3 0 0 0 9 4zM15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 2.8 3 3 0 0 1-1 4.9A3 3 0 0 1 15 19a3 3 0 0 1-3-1.5",
   alert:

@@ -155,7 +155,7 @@ El asistente puede ejecutar Python para calcular, ajustar modelos y graficar ("h
 - **Cómo se crean:** ante un pedido largo ("revisa todos los proyectos y prepárame un informe") el asistente propone hacerlo en segundo plano. Tú lo confirmas en la tarjeta de aprobación. También puedes pedirlo directamente: "hazlo en segundo plano", "cada lunes a las 8 revisa Asignaciones".
 - **Cómo corren:** cada tarea trabaja en su propia conversación ("Tarea: …"), hasta 24 h. Sigue aunque cierres la página o se reinicie el contenedor, y se retoma donde iba.
 - **Escrituras:** si necesita escribir algo, se detiene y espera tu aprobación.
-- **Panel Tareas:** muestra las tareas en marcha, las recurrentes y las terminadas. Desde ahí puedes cancelar una ejecución o desactivar una recurrente.
+- **Panel Tareas:** muestra las tareas en marcha, las recurrentes y las terminadas. Desde ahí puedes cancelar una ejecución, **reintentar** una fallida o cancelada (por ejemplo, si estabas sin internet) o desactivar una recurrente. Un corte de internet o de la VPN se reintenta solo durante ~36 min antes de darla por fallida.
 - **Avisos:** te avisa en la página y con una notificación de macOS al terminar, al fallar o al pedir aprobación.
 - **Límites:** en `config/jobs.yaml` (plazo, pasos, presupuesto de tokens, concurrentes). Al alcanzar uno, la tarea entrega lo que tiene y dice qué quedó pendiente.
 
@@ -176,6 +176,13 @@ Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen
 - **Proveedor:** la búsqueda de OpenAI, con el modelo rápido (`config/web.yaml`). SearXNG queda como opción (`proveedor: searxng` y `docker compose --profile searxng up`). Desde esta red los buscadores lo bloquean.
 - **Privacidad:** correos, teléfonos, cédulas, cuentas y montos se quitan de la consulta. Si la consulta lleva una persona u organización de la conversación, no sale sin tu aprobación (tarjeta "Buscar en la web con datos de la conversación").
 - **Lectura de páginas:** solo `https`, solo texto, hasta 5 MB. Nunca la red interna, ni siquiera tras una redirección.
+
+## Investigación profunda
+
+- **Cómo se lanza:** activa «Investigación profunda» junto al cuadro de texto y escribe la pregunta, o pide «investiga a fondo…». El asistente propone un plan de subpreguntas, que apruebas o editas en la tarjeta.
+- **Cómo corre:** en segundo plano, en la misma conversación donde la pediste (la ves avanzar en vivo). Busca y lee páginas por subpregunta y cruza con tus fuentes internas si lo pediste.
+- **Qué entrega:** un informe con resumen ejecutivo, hallazgos, comparación, riesgos, recomendaciones y fuentes citadas, y el Word o PDF si lo elegiste.
+- **Límites:** en `config/research.yaml` (búsquedas, páginas, minutos, tokens); el plazo es de 2 h como máximo. Al alcanzarlos entrega un «Resultado preliminar» con lo que tiene. Se sigue y se cancela desde el panel Tareas.
 
 ## Voz
 

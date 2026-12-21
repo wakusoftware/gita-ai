@@ -18,7 +18,7 @@ from asistente.documents.style import Style
 from asistente.documents.tools import build_document_tools, build_read_tool, build_save_tool
 from asistente.generated import FileStore
 from asistente.jobs.store import JobConfig, JobStore
-from asistente.jobs.tools import build_job_tool
+from asistente.jobs.tools import JobThreadTools, build_job_tool
 from asistente.knowledge.index import KnowledgeIndex
 from asistente.knowledge.indexer import KnowledgeIndexer
 from asistente.knowledge.indexer import load_config as load_knowledge_config
@@ -37,6 +37,7 @@ from asistente.memory.tools import WRITE_TOOLS as MEMORY_WRITE_TOOLS
 from asistente.memory.tools import MemoryContext, build_memory_tools
 from asistente.privacy.calc import build_calc_tool
 from asistente.privacy.engine import PrivacyEngine, build_privacy
+from asistente.research.tools import ResearchConfig, WebQuota, build_research_tool
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
 from asistente.voice.dictation import Dictation
@@ -118,6 +119,7 @@ async def start_runtime(
         await audit.setup()
         await migrate_from_sqlite_once(settings, storage)
         jobs = JobStore(storage.db, settings.timezone)
+        _job_log(settings.data_dir)
         await jobs.setup()
         job_config = JobConfig.load(settings.config_dir)
 
@@ -195,8 +197,11 @@ async def start_runtime(
             )
             stack.push_async_callback(web.aclose)
             stack.push_async_callback(pages.aclose)
-            tools += build_web_tools(web, pages, privacy)
+            tools += build_web_tools(web, pages, privacy, WebQuota(jobs))
             approvals = approvals + ["buscar_web_con_datos"]
+            # Investigación profunda (7.11, CU-14): corre como tarea con sus propios límites.
+            tools.append(build_research_tool(jobs, ResearchConfig.load(settings.config_dir)))
+            approvals = approvals + ["investigar"]
         # Tareas en segundo plano (7.7): el asistente las propone; la aprobación las confirma.
         tools.append(build_job_tool(jobs, job_config))
         approvals = approvals + ["crear_tarea"]
@@ -235,7 +240,10 @@ async def start_runtime(
             tools,
             checkpointer,
             approval_tools=approvals,
-            tool_middleware=[GuardAndAudit(audit, guard, connectors.connector_of)],
+            tool_middleware=[
+                GuardAndAudit(audit, guard, connectors.connector_of),
+                JobThreadTools(jobs),
+            ],
             privacy=privacy,
             memory_middleware=memory_mw,
             **extra,
@@ -308,3 +316,22 @@ def build_guard(settings: Settings, connectors: ConnectorManager) -> CompositeGu
         checkers.append(carbonio)
         warners.append(carbonio)
     return CompositeGuard(checkers, warners)
+
+
+def _job_log(data_dir) -> None:
+    """Registro de las tareas en disco (data/registro-tareas.log): sobrevive a recrear el
+    contenedor, a diferencia de `docker compose logs`. Sin contenido de las tareas."""
+    import logging
+    from logging.handlers import RotatingFileHandler
+
+    logger = logging.getLogger("asistente.jobs")
+    path = data_dir / "registro-tareas.log"
+    if any(getattr(h, "baseFilename", None) == str(path) for h in logger.handlers):
+        return
+    data_dir.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)

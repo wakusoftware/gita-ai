@@ -697,12 +697,28 @@ Implementación (H6, entrega 2):
 **Investigación profunda (CU-14).** Es un modo que el usuario activa desde el chat (botón "Investigación profunda") o que el asistente propone ante un pedido amplio. Corre como **tarea larga** (7.7):
 
 1. **Plan:** el modelo principal descompone la pregunta en subpreguntas y muestra el plan; el usuario puede ajustarlo o lanzarlo.
-2. **Búsqueda iterativa:** para cada subpregunta combina `buscar_web`/`leer_pagina` con las fuentes propias (`buscar_documentos`, Monday, minutas), toma notas con su cita y decide si necesita más. Hay un límite de consultas, páginas, tokens y tiempo (por defecto 40 búsquedas, 60 páginas y 30 min; configurable en `config/research.yaml`).
+2. **Búsqueda iterativa:** para cada subpregunta combina `buscar_web`/`leer_pagina` con las fuentes propias (`buscar_documentos`, Monday, minutas), toma notas con su cita y decide si necesita más. Hay un límite de consultas, páginas, tokens y tiempo (por defecto 40 búsquedas, 60 páginas y 2 h, que es también el máximo; configurable en `config/research.yaml`).
 3. **Síntesis:** un informe con resumen ejecutivo, hallazgos, comparación, riesgos, recomendaciones y fuentes, en el que cada afirmación queda anclada a su cita. Se marca lo que es inferencia del asistente.
 4. **Entrega:** como mensaje del hilo, y con un clic como `.docx` o `.pdf` (7.10).
 
 - El avance (subpregunta en curso, fuentes leídas) se ve en la interfaz y en el HUD. Se puede cancelar o pedir que entregue lo que tiene.
 - Las consultas web que piden aprobación se agrupan por tanda, para no interrumpir una a una.
+**Implementación (H6b, entrega 2).** `src/asistente/research/tools.py`.
+
+- **Plan:** el botón «Investigación profunda» del chat antepone ese prefijo al mensaje, y el asistente llama a `investigar` sin buscar antes. También lo propone ante un pedido amplio.
+  - `investigar` (nivel `write`) lleva título, pregunta, de 2 a 8 subpreguntas, fuentes internas sí/no y documento (`docx`, `pdf` o `ninguno`).
+  - La tarjeta de aprobación muestra el plan, y el usuario puede editarlo antes de lanzarlo.
+- **Ejecución:** es una tarea de tipo `investigacion` (7.7), en la misma conversación donde se pidió, con los límites de `config/research.yaml`: 40 búsquedas, 60 páginas, 2 h como máximo (decisión del dueño, 2026-12-21) y 2 M de tokens.
+- **Al vencer el plazo siempre hay resultado:** se pide un «Resultado preliminar» con lo reunido; si el turno está colgado se detiene y se vuelve a pedir; y si ni así redacta, se escribe sin el modelo la lista de fuentes que alcanzó a revisar. Queda «terminada», nunca «fallida» por plazo.
+- **Sin conexión:** un corte de internet o de la VPN (OpenAI responde 403 «territory not supported») se reintenta solo hasta 8 veces, con esperas crecientes (~36 min); si persiste, queda «fallida» con ese motivo y el panel Tareas ofrece **Reintentar** (también para las canceladas): una ejecución nueva de la misma tarea.
+  - El plazo y los tokens los controla el ejecutor de tareas.
+  - Las búsquedas y las páginas las cuenta `WebQuota` por conversación. Al llegar al tope, la herramienta le dice al modelo que redacte con lo que tiene.
+  - Las búsquedas del chat normal no tienen ese tope.
+- **Método e informe:** la instrucción de la tarea fija el método: buscar y leer por subpregunta, reformular hasta 3 veces y cruzar con fuentes internas.
+  - El informe lleva las secciones Resumen ejecutivo, Hallazgos, Comparación, Riesgos, Recomendaciones y Fuentes, con cita en cada afirmación y lo inferido marcado.
+  - Al final se genera el documento con `generar_documento` (7.10).
+- **Avance:** la conversación de la investigación muestra en vivo las búsquedas y las páginas leídas. El panel Tareas la marca como «Investigación» y permite cancelarla.
+
 - Los modelos hospedados de *deep research* de OpenAI se evalúan como opción solo para temas **públicos**, sin fuentes internas, porque corren fuera de la barrera de herramientas y de la seudonimización (verificar modelos y precio al construir). La base es el ciclo propio descrito arriba, que también funciona con el modelo local.
 
 ---

@@ -56,9 +56,14 @@ class Script:
     """Reglas del modelo simulado. `job` decide qué hace la tarea al empezar."""
 
     def __init__(
-        self, job: str = "leer", block: threading.Event | None = None, network_cuts: int = 0
+        self,
+        job: str = "leer",
+        block: threading.Event | None = None,
+        network_cuts: int = 0,
+        hang_wrap_up: bool = False,
     ):
         self.job = job
+        self.hang_wrap_up = hang_wrap_up  # el cierre también se cuelga
         self.network_cuts = network_cuts  # veces que "se cae la red" al redactar el informe
         self.block = block  # mientras no esté puesto, la tarea se queda pensando
         self.tool_requests = 0
@@ -67,6 +72,8 @@ class Script:
         last = messages[-1]
         text = last.text if hasattr(last, "text") else str(last.content)
         if isinstance(last, HumanMessage) and "[Sistema] La tarea se detuvo" in text:
+            while self.hang_wrap_up and self.block is not None and not self.block.is_set():
+                await asyncio.sleep(0.02)
             return AIMessage("Resultado parcial: revisé lo que pude.")
         if isinstance(last, HumanMessage) and "[Tarea en segundo plano" in text:
             if self.job == "escribir":
@@ -262,3 +269,102 @@ def test_jobs_long_poll_answers_on_change(settings, clients, monkeypatch):
     create_task(client)
     changed = client.get("/api/jobs", params={"since": v0}).json()
     assert changed["version"] > v0 and changed["ejecuciones"]
+    wait_for(client, "terminada")  # que la tarea no siga corriendo al cerrar el cliente
+
+
+def test_summary_of_a_task_never_wipes_the_history():
+    """En una tarea solo hay un mensaje humano: el recorte para resumir no puede quedar
+    vacío (antes el historial se reemplazaba por "too long to summarize")."""
+    from asistente.agent.builder import SafeSummarization
+
+    model = RuleModel(rule=Script())
+    mw = SafeSummarization(model=model, trigger=("tokens", 1000), keep=("messages", 2))
+    mw.trim_tokens_to_summarize = 500
+    messages = [HumanMessage("[Tarea en segundo plano: «x»]\nInstrucción larga " * 50)]
+    for i in range(30):
+        c = call("leer_pagina", {"url": f"https://a.com/{i}"})
+        messages += [c, ToolMessage("texto " * 200, tool_call_id=c.tool_calls[0]["id"])]
+    trimmed = mw._trim_messages_for_summary(messages)
+    assert trimmed and len(trimmed) < len(messages)
+
+
+def test_hung_task_is_hard_stopped_after_the_deadline(settings, clients, monkeypatch):
+    from datetime import timedelta
+
+    from asistente.jobs import runner
+
+    monkeypatch.setattr(runner, "HARD_STOP_GRACE", timedelta(seconds=0))
+    monkeypatch.setattr(runner, "WRAP_UP_TIMEOUT_S", 0.2)
+    block = threading.Event()  # el modelo se cuelga y nunca responde
+    client = make_client(settings, Script(block=block), plazo_horas=0.0003)  # ~1 s
+    clients.append(client)
+    create_task(client)
+    # Se detiene el turno colgado y se pide una última vez lo que reunió.
+    run = wait_for(client, "terminada", timeout=15)
+    assert run["resultado"].startswith("Resultado parcial")
+    block.set()
+
+
+def test_hung_task_whose_wrap_up_also_hangs_leaves_a_preliminary_result(
+    settings, clients, monkeypatch
+):
+    from datetime import timedelta
+
+    from asistente.jobs import runner
+
+    monkeypatch.setattr(runner, "HARD_STOP_GRACE", timedelta(seconds=0))
+    monkeypatch.setattr(runner, "WRAP_UP_TIMEOUT_S", 0.2)
+    block = threading.Event()
+    script = Script(block=block, hang_wrap_up=True)
+    client = make_client(settings, script, plazo_horas=0.0003)
+    clients.append(client)
+    create_task(client)
+    # Ni el cierre redacta: queda un resultado preliminar armado sin el modelo.
+    run = wait_for(client, "terminada", timeout=15)
+    assert run["resultado"].startswith("## Resultado preliminar")
+    detail = client.get(f"/api/threads/{run['hilo']}").json()
+    assert detail["messages"][-1]["text"].startswith("## Resultado preliminar")
+    assert detail["running"] is False and detail["pending_approval"] is None
+    block.set()
+
+
+def test_failed_or_cancelled_task_can_be_retried(settings, clients):
+    release = threading.Event()
+    client = make_client(settings, Script(block=release))
+    clients.append(client)
+    create_task(client)
+    run = wait_for(client, "en_curso")
+    time.sleep(0.2)
+    client.post(f"/api/jobs/{run['id']}/cancel")
+    wait_for(client, "cancelada")
+    release.set()
+    r = client.post(f"/api/jobs/{run['id']}/retry")
+    assert r.status_code == 200, r.text
+    end = time.monotonic() + 10
+    new = None
+    while time.monotonic() < end:
+        runs = {x["id"]: x for x in client.get("/api/jobs").json()["ejecuciones"]}
+        new = runs.get(r.json()["id"])
+        if new and new["estado"] == "terminada":
+            break
+        time.sleep(0.05)
+    assert new and new["estado"] == "terminada" and new["id"] != run["id"]
+    assert new["tarea_id"] == run["tarea_id"]
+    # Una terminada no se reintenta.
+    assert client.post(f"/api/jobs/{new['id']}/retry").status_code == 409
+
+
+def test_vpn_off_counts_as_offline():
+    from asistente.jobs.runner import is_offline_error
+
+    class PermissionDenied(Exception):
+        pass
+
+    try:
+        try:
+            raise PermissionDenied("Error code: 403 - Country, region, or territory not supported")
+        except PermissionDenied as inner:
+            raise RuntimeError("La tarea falló.") from inner
+    except RuntimeError as exc:
+        assert is_offline_error(exc)
+    assert not is_offline_error(ValueError("otra cosa"))

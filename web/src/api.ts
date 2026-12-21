@@ -400,6 +400,7 @@ export type JobRun = {
   vence: string | null;
   pasos: number;
   tokens: number;
+  tipo?: "tarea" | "investigacion";
   resultado: string | null;
   error: string | null;
   titulo: string;
@@ -426,6 +427,11 @@ export const fetchJobs = (since?: number) =>
   get<Jobs>(since === undefined ? "/api/jobs" : `/api/jobs?since=${since}`);
 export const cancelJob = (id: string) =>
   send<{ ok: boolean }>("POST", `/api/jobs/${encodeURIComponent(id)}/cancel`);
+export const retryJob = (id: string) =>
+  send<{ ok: boolean; id: string; hilo: string }>(
+    "POST",
+    `/api/jobs/${encodeURIComponent(id)}/retry`,
+  );
 export const cancelSchedule = (id: string) =>
   send<{ ok: boolean }>(
     "POST",

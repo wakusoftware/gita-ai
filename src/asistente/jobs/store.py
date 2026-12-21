@@ -7,6 +7,7 @@ LangGraph, con el checkpointer de Postgres: así sobrevive a reinicios y se reto
 
 import asyncio
 import contextlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -114,6 +115,15 @@ class JobStore:
             " vence TEXT, pasos INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,"
             " resultado TEXT, error TEXT)"
         )
+        # Columnas añadidas con la investigación profunda (H6b): tipo y límites propios.
+        for column, ddl in (
+            ("tipo", "TEXT NOT NULL DEFAULT 'tarea'"),
+            ("limites", "TEXT"),
+        ):
+            try:
+                await self.db.fetchall(f"SELECT {column} FROM tareas LIMIT 1")
+            except Exception:  # noqa: BLE001 - la columna aún no existe
+                await self.db.execute(f"ALTER TABLE tareas ADD COLUMN {column} {ddl}")
 
     # --- definiciones -----------------------------------------------------------------
 
@@ -125,6 +135,8 @@ class JobStore:
         plazo_horas: float,
         recurrencia: str | None = None,
         recurrencia_texto: str | None = None,
+        tipo: str = "tarea",
+        limites: dict | None = None,
     ) -> dict:
         when = next_run(recurrencia, self.timezone, now()) if recurrencia else now()
         job = {
@@ -138,11 +150,13 @@ class JobStore:
             "activa": 1,
             "proxima": iso(when),
             "creado": iso(now()),
+            "tipo": tipo,
+            "limites": json.dumps(limites) if limites else None,
         }
         await self.db.execute(
             "INSERT INTO tareas (id, titulo, instruccion, hilo_origen, recurrencia,"
-            " recurrencia_texto, plazo_horas, activa, proxima, creado)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " recurrencia_texto, plazo_horas, activa, proxima, creado, tipo, limites)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             tuple(job.values()),
         )
         self._bump()
@@ -187,10 +201,13 @@ class JobStore:
     # --- ejecuciones -------------------------------------------------------------------
 
     async def new_run(self, job: dict) -> dict:
+        # La investigación profunda corre en la conversación donde se pidió (decisión del
+        # dueño, 2026-12-20); las tareas, cada ejecución en su propia conversación.
+        same = job.get("tipo") == "investigacion" and job.get("hilo_origen")
         run = {
             "id": uuid.uuid4().hex,
             "tarea_id": job["id"],
-            "hilo": str(uuid.uuid4()),
+            "hilo": job["hilo_origen"] if same else str(uuid.uuid4()),
             "estado": EN_COLA,
             "creado": iso(now()),
         }
@@ -210,8 +227,17 @@ class JobStore:
         return rows[0] if rows else None
 
     async def run_by_thread(self, hilo: str) -> dict | None:
-        rows = await self.db.fetchdicts(f"{RUN_SELECT} WHERE e.hilo = ?", (hilo,))
+        """La ejecución más reciente de la conversación (puede haber varias: investigaciones
+        en la conversación original)."""
+        rows = await self.db.fetchdicts(
+            f"{RUN_SELECT} WHERE e.hilo = ? ORDER BY e.creado DESC", (hilo,)
+        )
         return rows[0] if rows else None
+
+    async def active_run_by_thread(self, hilo: str) -> dict | None:
+        """La ejecución en marcha (o esperando aprobación) de la conversación, si la hay."""
+        run = await self.run_by_thread(hilo)
+        return run if run and run["estado"] in ACTIVOS else None
 
     async def runs(self, estados: tuple[str, ...] | None = None, limit: int = 50) -> list[dict]:
         if estados:
@@ -241,6 +267,18 @@ class JobStore:
 
 
 RUN_SELECT = (
-    "SELECT e.*, t.titulo, t.instruccion, t.plazo_horas, t.recurrencia, t.hilo_origen"
+    "SELECT e.*, t.titulo, t.instruccion, t.plazo_horas, t.recurrencia, t.hilo_origen,"
+    " t.tipo, t.limites"
     " FROM tarea_ejecuciones e JOIN tareas t ON t.id = e.tarea_id"
 )
+
+
+def limits_of(run: dict) -> dict:
+    """Límites propios de la tarea (investigación profunda), si los tiene."""
+    raw = run.get("limites")
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {}

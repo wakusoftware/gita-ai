@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   cancelJob,
+  retryJob,
   cancelSchedule,
   fetchJobs,
   type JobRun,
@@ -32,7 +33,9 @@ function when(iso: string | null | undefined): string {
 function duration(run: JobRun): string | null {
   if (!run.inicio) return null;
   const end = run.fin ? new Date(run.fin) : new Date();
-  const min = Math.round((end.getTime() - new Date(run.inicio).getTime()) / 60000);
+  const min = Math.round(
+    (end.getTime() - new Date(run.inicio).getTime()) / 60000,
+  );
   if (min < 1) return "menos de 1 min";
   if (min < 60) return `${min} min`;
   return `${Math.floor(min / 60)} h ${min % 60} min`;
@@ -88,7 +91,10 @@ export function useJobs(onNotice: (n: TaskNotice) => void) {
     // Al volver a la pestaña, todo al día de inmediato.
     const onVisible = () => {
       if (document.visibilityState === "visible")
-        void fetchJobs().then((d) => alive && apply.current(d), () => undefined);
+        void fetchJobs().then(
+          (d) => alive && apply.current(d),
+          () => undefined,
+        );
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
@@ -138,10 +144,10 @@ export function TasksPanel({
     <div>
       <h2>Tareas en segundo plano</h2>
       <p className="muted">
-        Pedidos largos que el asistente trabaja por su cuenta, hasta 24 horas, en
-        su propia conversación. Siguen aunque cierres la página o se reinicie el
-        asistente. Si una tarea necesita escribir algo, se detiene y espera tu
-        aprobación. Para crear una, pídesela al asistente («hazlo en segundo
+        Pedidos largos que el asistente trabaja por su cuenta, hasta 24 horas,
+        en su propia conversación. Siguen aunque cierres la página o se reinicie
+        el asistente. Si una tarea necesita escribir algo, se detiene y espera
+        tu aprobación. Para crear una, pídesela al asistente («hazlo en segundo
         plano», «cada lunes a las 8…»).
       </p>
       {permission === "default" && (
@@ -160,7 +166,10 @@ export function TasksPanel({
       {active.length === 0 && <p className="muted">Ninguna.</p>}
       {active.map((r) => (
         <RunRow key={r.id} run={r} onOpen={onOpen}>
-          <button className="bad" onClick={() => void act(() => cancelJob(r.id))}>
+          <button
+            className="bad"
+            onClick={() => void act(() => cancelJob(r.id))}
+          >
             Cancelar
           </button>
         </RunRow>
@@ -175,7 +184,8 @@ export function TasksPanel({
                 <strong>{s.titulo}</strong>
               </div>
               <div className="memory-meta muted">
-                {s.recurrencia_texto ?? s.recurrencia} · próxima: {when(s.proxima)}
+                {s.recurrencia_texto ?? s.recurrencia} · próxima:{" "}
+                {when(s.proxima)}
               </div>
               <div className="memory-actions">
                 <button
@@ -191,9 +201,17 @@ export function TasksPanel({
       )}
 
       <h3>Recientes</h3>
-      {done.length === 0 && <p className="muted">Todavía no hay tareas terminadas.</p>}
+      {done.length === 0 && (
+        <p className="muted">Todavía no hay tareas terminadas.</p>
+      )}
       {done.map((r) => (
-        <RunRow key={r.id} run={r} onOpen={onOpen} />
+        <RunRow key={r.id} run={r} onOpen={onOpen}>
+          {(r.estado === "fallida" || r.estado === "cancelada") && (
+            <button onClick={() => void act(() => retryJob(r.id))}>
+              Reintentar
+            </button>
+          )}
+        </RunRow>
       ))}
     </div>
   );
@@ -212,20 +230,36 @@ function RunRow({
   return (
     <div className={`memory-row task ${run.estado}`}>
       <div className="task-head">
-        <strong>{run.titulo}</strong>
-        <span className={`task-state ${run.estado}`}>{STATE_LABELS[run.estado]}</span>
+        <strong>
+          {run.tipo === "investigacion" && (
+            <span className="kind-badge">Investigación</span>
+          )}
+          {run.titulo}
+        </strong>
+        <span className={`task-state ${run.estado}`}>
+          {STATE_LABELS[run.estado]}
+        </span>
       </div>
       <div className="memory-meta muted">
-        {run.inicio ? `Empezó ${when(run.inicio)}` : `Creada ${when(run.creado)}`}
+        {run.inicio
+          ? `Empezó ${when(run.inicio)}`
+          : `Creada ${when(run.creado)}`}
         {d ? ` · ${d}` : ""}
         {run.pasos ? ` · ${run.pasos} consultas` : ""}
-        {run.estado === "en_curso" && run.vence ? ` · plazo ${when(run.vence)}` : ""}
+        {run.estado === "en_curso" && run.vence
+          ? ` · plazo ${when(run.vence)}`
+          : ""}
       </div>
       {run.resultado && <div className="task-result">{run.resultado}</div>}
       {run.error && <div className="memory-reason">{run.error}</div>}
       <div className="memory-actions">
-        <button className={run.estado === "esperando_aprobacion" ? "ok" : ""} onClick={() => onOpen(run.hilo)}>
-          {run.estado === "esperando_aprobacion" ? "Revisar y aprobar" : "Abrir conversación"}
+        <button
+          className={run.estado === "esperando_aprobacion" ? "ok" : ""}
+          onClick={() => onOpen(run.hilo)}
+        >
+          {run.estado === "esperando_aprobacion"
+            ? "Revisar y aprobar"
+            : "Abrir conversación"}
         </button>
         {children}
       </div>

@@ -287,3 +287,33 @@ def test_openai_search_returns_cited_sources_and_summary():
     assert "2.000 participantes" in first.fragmento
     assert [r.url for r in found.resultados][1] == "https://extra.org/b"
     assert "FedNow superó" in found.resumen
+
+
+def test_names_first_seen_on_the_web_are_public(privacy):
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from asistente.privacy.middleware import apseudonymize_messages
+
+    vault = privacy.vault("t2")
+    vault.token_for("Rosaura Villegas", "PERSONA")  # dato del usuario: privado
+    messages = [
+        HumanMessage("Me reuní con Rosaura Villegas."),
+        ToolMessage(
+            "El Banco Central do Brasil lanzó Pix; Rosaura Villegas no aparece.",
+            tool_call_id="c1",
+            name="leer_pagina",
+        ),
+    ]
+    privacy.detector.detect = _fake_detect({"Banco Central do Brasil": "ORG"})
+    run(apseudonymize_messages(privacy, messages, vault))
+    _, sensitive = review_query("Banco Central do Brasil Pix adopción", privacy, "t2")
+    assert sensitive == []  # salió de la web: puede ir en la búsqueda
+    _, sensitive = review_query("Rosaura Villegas Banco Central do Brasil", privacy, "t2")
+    assert sensitive == ["Rosaura Villegas"]  # lo del usuario sigue pidiendo aprobación
+
+
+def _fake_detect(table):
+    async def detect(text):
+        return [(value, kind) for value, kind in table.items() if value in text]
+
+    return detect

@@ -407,6 +407,15 @@ def create_app(
             await _audit_job(rt, "cancelar_tarea", run_id)
         return {"ok": ok}
 
+    @app.post("/api/jobs/{run_id}/retry", dependencies=auth)
+    async def retry_job(run_id: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        runner: JobRunner | None = app.state.jobs
+        new = await runner.retry(run_id) if runner else None
+        if new is None:
+            raise HTTPException(409, "No se puede reintentar esta tarea.")
+        await _audit_job(rt, "reintentar_tarea", run_id)
+        return {"ok": True, "id": new["id"], "hilo": new["hilo"]}
+
     @app.post("/api/jobs/schedules/{job_id}/cancel", dependencies=auth)
     async def cancel_schedule(job_id: str, rt: Runtime = Depends(runtime)) -> dict[str, bool]:
         ok = bool(rt.jobs and await rt.jobs.deactivate(job_id))
@@ -578,7 +587,10 @@ async def _closed_job(rt: Runtime, thread_id: str) -> bool:
     if rt.jobs is None:
         return False
     run = await rt.jobs.run_by_thread(thread_id)
-    return bool(run and run["estado"] in (CANCELADA, FALLIDA))
+    # Solo en las conversaciones propias de una tarea: una investigación cerrada en la
+    # conversación original no bloquea las aprobaciones del chat que siga.
+    dedicated = run and run["hilo"] != run.get("hilo_origen")
+    return bool(dedicated and run["estado"] in (CANCELADA, FALLIDA))
 
 
 async def _audit_job(rt: Runtime, action: str, target: str) -> None:

@@ -1,0 +1,6 @@
+# Investigación profunda (spec 7.11, CU-14): límites de cada investigación.
+busquedas: 40               # llamadas a buscar_web / buscar_web_con_datos
+paginas: 60                 # llamadas a leer_pagina
+plazo_minutos: 120          # máximo 120 (decisión del dueño, 2026-12-21)
+presupuesto_tokens: 2000000
+pagina_caracteres: 8000      # cada página leída (el contexto de la investigación no se desborda)

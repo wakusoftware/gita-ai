@@ -124,6 +124,10 @@ class Vault:
         self._by_key: dict[str, str] = {}
         self.real: dict[str, str] = {}
         self._counters: dict[str, int] = {}
+        # Fichas que aparecieron por primera vez en contenido de la web pública (7.11): un
+        # nombre así no viene de los datos del usuario y puede ir en una búsqueda sin aprobación.
+        self.public: set[str] = set()
+        self.public_mode = False
         for i, email in enumerate(config.owner_emails, 1):
             self._bind(email, f"CORREO_USUARIO_{i}")
         for name in config.owner_names + config.owner_aliases:
@@ -139,7 +143,10 @@ class Vault:
         if key in self._by_key:
             return self._by_key[key]
         self._counters[kind] = self._counters.get(kind, 0) + 1
-        return self._bind(value, f"{kind}_{self._counters[kind]}")
+        token = self._bind(value, f"{kind}_{self._counters[kind]}")
+        if self.public_mode:
+            self.public.add(token)
+        return token
 
     def known_values(self) -> list[tuple[str, str]]:
         """(valor, ficha) conocidos, del más largo al más corto."""
@@ -191,7 +198,9 @@ class PrivacyEngine:
         entities = await self.detector.detect(text) if ner else []
         return self._apply(text, vault, entities)
 
-    async def aregister(self, texts: list[str], vault: Vault) -> None:
+    async def aregister(
+        self, texts: list[str], vault: Vault, public: list[bool] | None = None
+    ) -> None:
         """Detecta entidades en todos los textos a la vez (en paralelo) y las registra.
 
         Luego `pseudonymize(..., ner=False)` reemplaza lo registrado: un nombre detectado en
@@ -200,10 +209,17 @@ class PrivacyEngine:
         if not self.enabled:
             return
         self._seed(vault)
-        texts = [t for t in texts if t]
-        results = await asyncio.gather(*(self.detector.detect(t) for t in texts))
-        for text, entities in zip(texts, results, strict=True):
-            self._register_entities(entities + display_names(text), text, vault)
+        flags = public or [False] * len(texts)
+        pairs = [(t, f) for t, f in zip(texts, flags, strict=True) if t]
+        results = await asyncio.gather(*(self.detector.detect(t) for t, _ in pairs))
+        # En orden: lo que ya se vio en los datos del usuario sigue siendo privado aunque
+        # luego aparezca en la web.
+        for (text, from_web), entities in zip(pairs, results, strict=True):
+            vault.public_mode = from_web
+            try:
+                self._register_entities(entities + display_names(text), text, vault)
+            finally:
+                vault.public_mode = False
 
     def _seed(self, vault: Vault) -> None:
         for value in self.config.organizations:
