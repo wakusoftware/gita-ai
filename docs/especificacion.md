@@ -808,6 +808,22 @@ Realtime API con `gpt-realtime-2.1` como agente de voz completo (razonamiento y 
   5. **Sin seguimiento:** compromisos de reuniones sin tarea asociada.
 - Máximo una pantalla. Cada punto enlaza a su fuente.
 - Se guarda cada briefing para poder comparar con el anterior.
+- **Implementación (H8, entrega 1):** `src/asistente/briefing/` y `config/briefing.yaml`.
+  - **Sin el modelo:**
+    - agenda combinada de hoy (D12), con solapamientos y huecos de 30 min o más dentro de la jornada;
+    - Asignaciones vencidas, que vencen hoy y bloqueadas (la regla de `asignaciones_pendientes`);
+    - minutas de Plaud del índice local;
+    - Proyectos GITA y GSI por GraphQL de solo lectura.
+  - **Con el modelo:** solo el párrafo «Lo más importante» (2–3 frases). Pasa por la seudonimización con detector, sin enlaces ni ids; el modelo ve fichas y el texto se rehidrata para la pantalla (11.2).
+  - **Proyecto en riesgo** (solo activos; reglas en `config/briefing.yaml`):
+    - **Alto:** Riesgo «Alto» en Monday, avance 15 puntos o más por debajo del esperado, o cronograma vencido sin llegar a 100 %.
+    - **Atención:** Riesgo «Medio», 8 puntos o más de desvío, o cierre en 14 días o menos con avance menor a 90 %.
+    - GITA no tiene el avance cargado y GSI no tiene columna Riesgo: cada tablero se evalúa con lo que tiene.
+  - **Para preparar:** se relaciona por asistentes en común o por tema, con la mitad de las palabras significativas del título, contando siglas como GSI o GITA. Las minutas de Plaud casi nunca traen asistentes, así que en la práctica decide el título.
+  - **Guardado:** tabla `briefings`, uno por día, con una foto de cada proyecto (fase, riesgo, avance, nivel). «Cambios desde el último briefing» compara con la foto del día anterior con briefing. Las fotos también dan la tendencia del HUD.
+  - **Programación:** días `dias` del YAML (lunes a viernes, decisión del dueño, 2026-12-21) a `BRIEFING_TIME`. Si el asistente estaba apagado a esa hora, se genera al arrancar. También con «Generar ahora», `POST /api/briefing/run` o `asistente briefing`.
+  - **Aviso:** notificación de macOS desde la interfaz.
+  - **Vista Briefing** del menú: el día, los anteriores y el portafolio con gráficos.
 
 ### 9.2 Cruce de compromisos (CU-07)
 
@@ -859,7 +875,17 @@ Pantalla completa de inspiración ciencia ficción, con la voz al centro: el "mo
 - **Aprobaciones:** aviso visual de acción pendiente que lleva al modo chat para aprobar (no se aprueba por voz en la Fase 1, 7.4).
 - **Inicio:** el briefing del día es la pantalla de entrada del HUD (H6).
 - **Accesibilidad:** las animaciones respetan `prefers-reduced-motion`; todo lo que se muestra en el HUD está disponible también en el modo chat.
-- **Implementación (H7, entrega 3):** `web/src/Hud.tsx` (botón «Modo HUD» del menú; Esc sale). El orbe es el botón de hablar (también Espacio o Ctrl+Espacio) y late con el volumen del micrófono al escuchar y con el de la respuesta al hablar. Paneles: **agenda de hoy** (la agenda combinada, D12) y **compromisos abiertos** de las minutas de Plaud de los últimos 60 días, ambos desde `GET /api/hud` **sin modelo** (nada sale hacia OpenAI; caché de un minuto); **detalle** de la última respuesta, y el «escaneo» de cada fuente consultada en vivo. Proyectos en riesgo y el briefing como pantalla de entrada llegan con H8.
+- **Implementación (H7, entrega 3):** `web/src/Hud.tsx` (botón «Modo HUD» del menú; Esc sale). El orbe es el botón de hablar (también Espacio o Ctrl+Espacio) y late con el volumen del micrófono al escuchar y con el de la respuesta al hablar. Paneles: **agenda de hoy** (la agenda combinada, D12) y **compromisos abiertos** de las minutas de Plaud de los últimos 60 días, ambos desde `GET /api/hud` **sin modelo** (nada sale hacia OpenAI; caché de un minuto); **detalle** de la última respuesta, y el «escaneo» de cada fuente consultada en vivo. Con H8 (entrega 1) se suman:
+  - **Proyectos en riesgo:** los de riesgo alto.
+  - **Portafolio:** Proyectos GITA y GSI desde `GET /api/portafolio`, sin modelo, con caché de 5 minutos. Los gráficos son SVG propios:
+    - cifras clave;
+    - anillo de riesgo;
+    - barra de fases;
+    - avance real frente al esperado;
+    - activos por grupo;
+    - tendencia diaria.
+  - **Vista ampliada:** con «Ampliar» o pidiendo «muéstrame los proyectos».
+  - Los colores de estado van siempre con etiqueta y número. El briefing como pantalla de entrada llega en la entrega 3.
 
 API del backend (mínima):
 
@@ -870,7 +896,8 @@ API del backend (mínima):
 | `GET /api/threads/{id}/stream`, `POST /api/threads/{id}/stop` | Retomar y detener el turno en curso. El turno corre en segundo plano: cerrar o recargar la pestaña no lo corta, y se retoma desde su inicio sin duplicar nada. Solo hay un turno por conversación (409 si ya hay uno). La lista de conversaciones marca las que siguen trabajando |
 | `GET /api/health` | Sin sesión. Estado del arranque (`listo`, `paso`, `error`) para la pantalla de espera. El servidor escucha de inmediato y conecta los servicios en segundo plano: espera al DNS (con la VPN tarda hasta un minuto), luego la base de datos, los conectores, la privacidad y la búsqueda documental. Mientras tanto, el resto de la API responde 503 |
 | `POST /api/approvals/{id}` | Aprobar, editar o rechazar |
-| `GET /api/briefing`, `POST /api/briefing/run` | Último briefing; generar ahora |
+| `GET /api/briefing`, `POST /api/briefing/run` | Último briefing (o el de `?fecha=`) y los días guardados; generar ahora |
+| `GET /api/portafolio` | Portafolio de Proyectos GITA y GSI para los gráficos (sin modelo) |
 | `GET /api/status` | Estado de conectores y modelo |
 | `GET /api/audit` | Consulta del registro |
 | `GET /api/approvals` | Aprobaciones pendientes |

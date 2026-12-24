@@ -461,3 +461,149 @@ export const cancelSchedule = (id: string) =>
     "POST",
     `/api/jobs/schedules/${encodeURIComponent(id)}/cancel`,
   );
+
+// --- Briefing diario (9.1) y portafolio de proyectos (10.2) ---------------------------
+export type RiskLevel = "alto" | "medio" | null;
+export type ProjectRisk = {
+  nombre: string;
+  enlace: string;
+  tablero: string;
+  nivel: RiskLevel;
+  motivos: string[];
+  fase: string;
+  responsable: string | null;
+};
+export type BoardStats = {
+  key: string;
+  nombre: string;
+  enlace: string;
+  total: number;
+  activos: number;
+  completados: number;
+  en_riesgo: number;
+  atencion: number;
+  vencidos: number;
+  avance_promedio: number | null;
+  esperado_promedio: number | null;
+  por_fase: { fase: string; n: number }[];
+  por_riesgo: { nivel: string; n: number }[] | null;
+  por_grupo: {
+    grupo: string;
+    n: number;
+    avance_promedio: number | null;
+    en_riesgo: number;
+  }[];
+  avance:
+    | {
+        id: string;
+        nombre: string;
+        enlace: string;
+        real: number | null;
+        esperado: number | null;
+        desvio: number | null;
+        nivel: RiskLevel;
+        fase: string;
+      }[]
+    | null;
+};
+export type TrendPoint = {
+  fecha: string;
+  key: string;
+  avance_promedio: number | null;
+  en_riesgo: number | null;
+  atencion: number | null;
+};
+export type PortfolioData = {
+  ok: boolean;
+  detalle: string;
+  generado?: string;
+  tableros: BoardStats[];
+  en_riesgo?: ProjectRisk[];
+  tendencia?: TrendPoint[];
+};
+export type AssignmentRow = {
+  nombre: string;
+  enlace: string;
+  estado: string;
+  responsable: string;
+  entrega: string | null;
+  prioridad: string | null;
+  dias_atraso?: number | null;
+};
+export type BriefingData = {
+  fecha: string;
+  generado: string;
+  destacado: string | null;
+  dia: {
+    agenda: {
+      ok: boolean;
+      detalle: string;
+      eventos: {
+        titulo: string;
+        inicio: string;
+        fin: string;
+        dia_completo: boolean;
+        lugar: string;
+        enlace: string | null;
+        asistentes: number;
+        solapa: boolean;
+      }[];
+      huecos?: { inicio: string; fin: string; minutos: number }[];
+    };
+    asignaciones: {
+      ok: boolean;
+      detalle: string;
+      tablero?: string;
+      enlace?: string;
+      pendientes_total?: number;
+      vencidas_total?: number;
+      vencidas?: AssignmentRow[];
+      vencen_hoy?: AssignmentRow[];
+      bloqueadas?: AssignmentRow[];
+    };
+  };
+  preparar: {
+    evento: string;
+    inicio: string;
+    minuta: string;
+    minuta_fecha: string | null;
+    motivo: string;
+    compromisos: string[];
+    pendientes: string[];
+  }[];
+  proyectos: {
+    ok: boolean;
+    detalle: string;
+    en_riesgo?: ProjectRisk[];
+    en_riesgo_total?: number;
+    cambios?: {
+      nombre: string;
+      enlace: string;
+      tablero: string;
+      cambio: string;
+      peor: boolean;
+    }[];
+    primera_foto?: boolean;
+    tableros?: BoardStats[];
+  };
+  reuniones: {
+    titulo: string;
+    fecha: string | null;
+    compromisos: string[];
+    pendientes: string[];
+  }[];
+};
+export type BriefingResponse = {
+  briefing: BriefingData | null;
+  fechas: string[];
+};
+export const fetchBriefing = (fecha?: string) =>
+  get<BriefingResponse>(
+    fecha
+      ? `/api/briefing?fecha=${encodeURIComponent(fecha)}`
+      : "/api/briefing",
+  );
+export const runBriefing = () =>
+  send<BriefingResponse>("POST", "/api/briefing/run");
+export const fetchPortfolio = (fresh = false) =>
+  get<PortfolioData>(fresh ? "/api/portafolio?fresh=true" : "/api/portafolio");

@@ -44,7 +44,9 @@ REGEX_RULES: list[tuple[str, re.Pattern]] = [
     (
         "MONTO",
         re.compile(
-            rf"{CURRENCY}\s?(?:{NUMBER}){SCALE}|(?:{NUMBER}){SCALE}\s?{CURRENCY}"
+            # Límites de palabra: «jueves 24» no es «VES 24».
+            rf"(?<![^\W\d_]){CURRENCY}\s?(?:{NUMBER}){SCALE}"
+            rf"|(?:{NUMBER}){SCALE}\s?{CURRENCY}(?![^\W\d_])"
             rf"|\b(?:{NUMBER})\s?(?:MM|millones|millón)\b",
             re.I,
         ),

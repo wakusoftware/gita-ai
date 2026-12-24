@@ -8,6 +8,9 @@ from asistente.agent.supervisor import build_supervisor
 from asistente.api.hud import HudPanels
 from asistente.api.threads import ThreadStore
 from asistente.audit.store import AuditStore, GuardAndAudit
+from asistente.briefing.portfolio import BriefingConfig, Portfolio
+from asistente.briefing.service import BriefingService
+from asistente.briefing.store import BriefingStore
 from asistente.connectors.agenda import build_agenda_tool
 from asistente.connectors.asignaciones import build_pending_tool
 from asistente.connectors.loader import ConnectorManager
@@ -38,6 +41,7 @@ from asistente.memory.migrate import migrate_from_sqlite_once
 from asistente.memory.tools import WRITE_TOOLS as MEMORY_WRITE_TOOLS
 from asistente.memory.tools import MemoryContext, build_memory_tools
 from asistente.privacy.calc import build_calc_tool
+from asistente.privacy.detector import DetectionCache
 from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.research.tools import ResearchConfig, WebQuota, build_research_tool
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
@@ -82,6 +86,7 @@ class Runtime:
     speech: RealtimeSpeech | ElevenSpeech | None = None
     hud: HudPanels | None = None
     ack: AckClips | None = None
+    briefing: BriefingService | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -140,6 +145,7 @@ async def start_runtime(
         if agenda:
             # Una sola agenda (D12): el modelo no ve el listado por cuenta, solo la vista unificada.
             tools = [t for t in tools if not t.name.endswith("__list_events")] + [agenda]
+        pending_reader = None
         if settings.monday_api_token and connectors.tool("get_board_items_page") is not None:
             # Pendientes de Monday en una llamada (solo lectura) en vez de varias rondas.
             pending_reader = MondayReader(
@@ -157,6 +163,10 @@ async def start_runtime(
         if hasattr(privacy.detector, "aclose"):
             stack.push_async_callback(privacy.detector.aclose)
             await privacy.detector.health()
+        if hasattr(privacy.detector, "store"):
+            detections = DetectionCache(storage.db)
+            await detections.setup()
+            privacy.detector.store = detections
         if privacy.enabled:
             tools.append(build_calc_tool())
         bank = extractor = memory_mw = knowledge = indexer = meetings = None
@@ -279,6 +289,26 @@ async def start_runtime(
             memory_middleware=memory_mw,
             **extra,
         )
+        # Briefing diario (9.1) y portafolio de proyectos del HUD: sin el modelo, salvo el
+        # párrafo «Lo más importante» (seudonimizado).
+        briefing_store = BriefingStore(storage.db)
+        await briefing_store.setup()
+        briefing_cfg = BriefingConfig.load(settings.config_dir)
+        boards = load_boards(settings.config_dir)
+        briefing = BriefingService(
+            briefing_store,
+            briefing_cfg,
+            settings.timezone,
+            settings.briefing_time,
+            agenda_tool=agenda,
+            meetings=meetings,
+            reader=pending_reader,
+            boards=boards,
+            portfolio=Portfolio(pending_reader, boards, briefing_cfg) if pending_reader else None,
+            model=main.model,
+            privacy=privacy,
+            enabled=settings.briefing_enabled,
+        )
     except BaseException:
         await stack.aclose()
         raise
@@ -309,6 +339,7 @@ async def start_runtime(
         speech=speech,
         hud=HudPanels(agenda, meetings, settings.timezone),
         ack=AckClips(speech, settings.data_dir / "voz") if speech else None,
+        briefing=briefing,
     )
     if rt.ack is not None and settings.voice_warm_ack:
         # Las frases de acuse se sintetizan una vez y quedan en disco.

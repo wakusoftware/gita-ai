@@ -117,3 +117,35 @@ def test_only_network_errors_are_retried():
     assert is_network_error(socket.gaierror(-5, "x"))
     assert is_network_error(ExceptionGroup("g", [ConnectionRefusedError()]))
     assert not is_network_error(ValueError("credencial inválida"))
+
+
+async def test_closed_session_is_reopened(settings):
+    """Si el servidor MCP muere (p. ej. tras dormir la Mac), se reabre y se repite la llamada."""
+    import anyio
+
+    manager = await start(settings)
+    try:
+        tool = next(t for t in manager.tools if t.name == "get_board_items_page")
+
+        async def dead(*args, **kwargs):
+            raise anyio.ClosedResourceError
+
+        manager._calls[("monday", "get_board_items_page")] = dead
+        result = await tool.ainvoke({"boardId": 1001})
+        assert "Migración de base de datos" in str(result)
+        assert manager._calls[("monday", "get_board_items_page")] is not dead
+        # Las demás herramientas del conector también quedan sobre la sesión nueva.
+        info = next(t for t in manager.tools if t.name == "get_board_info")
+        assert await info.ainvoke({"boardId": 1001})
+    finally:
+        await manager.aclose()
+
+
+def test_session_closed_detection():
+    import anyio
+
+    from asistente.connectors.loader import is_session_closed
+
+    assert is_session_closed(anyio.ClosedResourceError())
+    assert is_session_closed(ExceptionGroup("g", [anyio.BrokenResourceError()]))
+    assert not is_session_closed(ValueError("otra cosa"))

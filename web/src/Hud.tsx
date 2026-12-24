@@ -4,7 +4,15 @@
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { fetchHud, type HudData, type Status, type ToolTrace } from "./api";
+import {
+  fetchHud,
+  fetchPortfolio,
+  type HudData,
+  type PortfolioData,
+  type Status,
+  type ToolTrace,
+} from "./api";
+import { PortfolioBoards, RiskList } from "./Portfolio";
 import { useVoiceCapture, type VoiceState } from "./Dictation";
 
 export type HudTurn = {
@@ -102,6 +110,8 @@ export default function Hud({
     true,
   );
   const [panels, setPanels] = useState<HudData | null>(null);
+  const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const orb = useRef<HTMLButtonElement | null>(null);
 
@@ -113,8 +123,16 @@ export default function Hud({
       fetchHud()
         .then((d) => alive && setPanels(d))
         .catch(() => {});
+    const loadPortfolio = () =>
+      fetchPortfolio()
+        .then((d) => alive && setPortfolio(d))
+        .catch(() => {});
     void load();
-    const t = setInterval(load, 60_000);
+    void loadPortfolio();
+    const t = setInterval(() => {
+      void load();
+      void loadPortfolio(); // el backend guarda 5 minutos: no golpea Monday
+    }, 60_000);
     return () => {
       alive = false;
       clearInterval(t);
@@ -126,14 +144,27 @@ export default function Hud({
     return () => clearInterval(t);
   }, []);
 
-  // Esc sale del HUD (si no está escuchando).
+  // Esc cierra el portafolio ampliado y, si no, sale del HUD (si no está escuchando).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && voice !== "listening") onExit();
+      if (e.key !== "Escape" || voice === "listening") return;
+      if (expanded) setExpanded(false);
+      else onExit();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [voice, onExit]);
+  }, [voice, onExit, expanded]);
+
+  // «Muéstrame los proyectos» (o el portafolio) amplía los gráficos.
+  const question = turn?.question ?? "";
+  useEffect(() => {
+    if (
+      /\b(mu[eé]strame|muestra|abre|ver|ens[eé]ñame)\b[^.?!]*\b(proyectos|portafolio)\b/i.test(
+        question,
+      )
+    )
+      setExpanded(true);
+  }, [question]);
 
   // El orbe late con la voz: la tuya al escuchar, la del asistente al hablar.
   const micLevel = useRef(capture.level);
@@ -298,6 +329,82 @@ export default function Hud({
         </ul>
       </section>
 
+      <section className="hud-panel hud-risk">
+        <h3>Proyectos en riesgo</h3>
+        {!portfolio && <p className="hud-muted">Cargando…</p>}
+        {portfolio && !portfolio.ok && (
+          <p className="hud-muted">
+            {portfolio.detalle || "Sin datos de Monday."}
+          </p>
+        )}
+        {portfolio?.ok && (
+          <>
+            <RiskList
+              items={(portfolio.en_riesgo ?? []).filter(
+                (p) => p.nivel === "alto",
+              )}
+              limit={6}
+            />
+            <p className="hud-muted small">
+              {
+                (portfolio.en_riesgo ?? []).filter((p) => p.nivel === "alto")
+                  .length
+              }{" "}
+              en riesgo ·{" "}
+              {
+                (portfolio.en_riesgo ?? []).filter((p) => p.nivel === "medio")
+                  .length
+              }{" "}
+              con atención
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="hud-panel hud-portfolio">
+        <h3>
+          Portafolio
+          {portfolio?.ok && (
+            <button className="hud-mini" onClick={() => setExpanded(true)}>
+              Ampliar
+            </button>
+          )}
+        </h3>
+        {portfolio?.ok ? (
+          <PortfolioBoards boards={portfolio.tableros} theme="hud" compact />
+        ) : (
+          <p className="hud-muted">
+            {portfolio ? portfolio.detalle : "Cargando…"}
+          </p>
+        )}
+      </section>
+
+      {expanded && portfolio?.ok && (
+        <div
+          className="hud-expand"
+          role="dialog"
+          aria-label="Portafolio de proyectos"
+        >
+          <header>
+            <h3>Portafolio de proyectos</h3>
+            <button
+              className="hud-mini"
+              onClick={() => setExpanded(false)}
+              title="Cerrar (Esc)"
+            >
+              Cerrar
+            </button>
+          </header>
+          <PortfolioBoards
+            boards={portfolio.tableros}
+            theme="hud"
+            trend={portfolio.tendencia}
+          />
+          <h3>En riesgo o con atención ({portfolio.en_riesgo?.length ?? 0})</h3>
+          <RiskList items={portfolio.en_riesgo ?? []} />
+        </div>
+      )}
+
       <section className="hud-panel hud-detail">
         <h3>Detalle</h3>
         {turn?.error && <p className="hud-error">{turn.error}</p>}
@@ -307,8 +414,7 @@ export default function Hud({
           </div>
         ) : (
           <p className="hud-muted">
-            Aquí aparece el detalle de cada respuesta. Proyectos en riesgo y el
-            briefing del día llegan con H8.
+            Aquí aparece el detalle de cada respuesta.
           </p>
         )}
       </section>

@@ -28,7 +28,17 @@ SCREEN_FORMAT = (
     "Respuesta para pantalla: completa, en Markdown, con enlaces a las fuentes. "
     "Sin encabezados innecesarios."
 )
+# Turnos de voz (8.2): la respuesta hablada espera a la escrita, así que debe ser corta.
+VOICE_FORMAT = (
+    "Pregunta hecha por voz: responde breve, en 1 a 3 frases directas, sin encabezados ni "
+    "listas largas. Si hay varios elementos (eventos, tareas, correos), di cuántos son y "
+    "menciona solo los más importantes. Da el detalle completo solo si te lo piden. "
+    "Mantén los enlaces a las fuentes cuando los haya."
+)
 MAX_TOOL_RESULT_CHARS = 24_000
+# Resultados de herramientas de turnos anteriores más largos que esto se reemplazan por una
+# nota antes de llamar al modelo (y antes de la seudonimización).
+STALE_TOOL_RESULT_CHARS = 1_500
 CONTEXT_TRIGGER_TOKENS = 120_000
 PERFIL_FILE = "perfil.md"
 DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
@@ -63,14 +73,16 @@ def read_perfil(data_dir: Path) -> str:
     return "(sin perfil cargado)"
 
 
-def render_system_prompt(settings: Settings, now: datetime | None = None) -> str:
+def render_system_prompt(
+    settings: Settings, now: datetime | None = None, voice: bool = False
+) -> str:
     tz = ZoneInfo(settings.timezone)
     now = now or datetime.now(tz)
     return load_system_template().format(
         assistant_name=settings.assistant_name,
         now=format_now_es(now),
         timezone=settings.timezone,
-        format_rules=SCREEN_FORMAT,
+        format_rules=VOICE_FORMAT if voice else SCREEN_FORMAT,
         perfil=read_perfil(settings.data_dir),
         tableros=render_boards(load_boards(settings.config_dir)),
     )
@@ -134,6 +146,44 @@ class VoiceEffort(AgentMiddleware):
         return await handler(request)
 
 
+class StaleToolResults(AgentMiddleware):
+    """Recorta los resultados grandes de herramientas de turnos anteriores (páginas web,
+    búsquedas, documentos leídos) antes de llamar al modelo.
+
+    En una conversación larga (p. ej. tras una investigación) esos resultados viajaban enteros
+    en cada pregunta: decenas de miles de tokens hacia OpenAI y cientos de fragmentos para el
+    detector local. Lo que el modelo concluyó de ellos queda en sus propias respuestas; si
+    vuelve a necesitar el texto literal, consulta de nuevo. El historial guardado no cambia:
+    solo lo que se envía. Dentro del turno en curso (y en las tareas en segundo plano, que
+    tienen un solo mensaje humano) no se recorta nada.
+    """
+
+    def __init__(self, max_chars: int = STALE_TOOL_RESULT_CHARS):
+        super().__init__()
+        self._max = max_chars
+
+    async def awrap_model_call(self, request, handler):
+        messages = list(request.messages)
+        last_human = max((i for i, m in enumerate(messages) if m.type == "human"), default=-1)
+        changed = False
+        for i in range(last_human):
+            m = messages[i]
+            if not isinstance(m, ToolMessage):
+                continue
+            text = m.text if isinstance(m.content, list) else str(m.content)
+            if len(text) <= self._max:
+                continue
+            note = (
+                f"[Resultado de '{m.name}' de un turno anterior omitido ({len(text)} "
+                "caracteres). Si lo necesitas, vuelve a consultar.]"
+            )
+            messages[i] = m.model_copy(update={"content": note})
+            changed = True
+        if changed:
+            request = request.override(messages=messages)
+        return await handler(request)
+
+
 class ToolResultCap(AgentMiddleware):
     """Resume con el modelo rápido los resultados de herramientas demasiado grandes (5.4)."""
 
@@ -179,12 +229,13 @@ def build_agent(
     @dynamic_prompt
     def system_prompt(request: ModelRequest) -> str:
         # Fecha, hora y perfil se recalculan en cada llamada al modelo.
-        return render_system_prompt(settings) + prompt_extra
+        return render_system_prompt(settings, voice=is_voice_turn()) + prompt_extra
 
     if privacy is not None and privacy.enabled:
         # Usos internos del modelo rápido (resúmenes, tope de resultados) también seudonimizados.
         fast_model = private_model(fast_model, privacy)
-    middleware: list[AgentMiddleware] = [system_prompt, VoiceEffort()]
+    # El recorte va antes de la privacidad: el detector local tampoco procesa lo omitido.
+    middleware: list[AgentMiddleware] = [system_prompt, VoiceEffort(), StaleToolResults()]
     if memory_middleware is not None:
         # Antes de la privacidad: los recuerdos inyectados también salen seudonimizados.
         middleware.append(memory_middleware)

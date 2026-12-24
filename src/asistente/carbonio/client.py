@@ -118,21 +118,25 @@ class CarbonioClient:
     async def soap(
         self, name: str, body: dict, ns: str = "urn:zimbraMail", retries: int = MAX_RETRIES
     ) -> dict:
-        r = await self.request(
-            "POST",
-            f"/service/soap/{name}",
-            retries=retries,
-            json={
-                "Header": {"context": {"_jsns": "urn:zimbra"}},
-                "Body": {name: {"_jsns": ns, **body}},
-            },
-        )
-        data = r.json()
-        result = data.get("Body", {})
-        if "Fault" in result:
-            reason = result["Fault"].get("Reason", {}).get("Text", "error desconocido")
+        payload = {
+            "Header": {"context": {"_jsns": "urn:zimbra"}},
+            "Body": {name: {"_jsns": ns, **body}},
+        }
+        for attempt in range(2):
+            r = await self.request("POST", f"/service/soap/{name}", retries=retries, json=payload)
+            result = r.json().get("Body", {})
+            fault = result.get("Fault")
+            if not fault:
+                return result.get(name.replace("Request", "Response"), {})
+            if attempt == 0 and _auth_fault(fault):
+                # La sesión SOAP vence aunque Files siga aceptándola: se entra de nuevo y
+                # se reintenta una vez.
+                async with self._lock:
+                    await self.login()
+                continue
+            reason = fault.get("Reason", {}).get("Text", "error desconocido")
             raise CarbonioError(f"Carbonio respondió con un error: {reason}")
-        return result.get(name.replace("Request", "Response"), {})
+        raise CarbonioError("Carbonio rechazó la sesión.")
 
     async def graphql(self, query: str, variables: dict | None = None) -> dict:
         r = await self.request(
@@ -174,3 +178,12 @@ class CarbonioClient:
 
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+AUTH_FAULTS = {"service.AUTH_EXPIRED", "service.AUTH_REQUIRED", "account.AUTH_FAILED"}
+
+
+def _auth_fault(fault: dict) -> bool:
+    code = (fault.get("Detail", {}).get("Error", {}) or {}).get("Code", "")
+    reason = str(fault.get("Reason", {}).get("Text", "")).lower()
+    return code in AUTH_FAULTS or "auth credentials have expired" in reason

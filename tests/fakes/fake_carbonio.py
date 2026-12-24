@@ -22,7 +22,13 @@ INJECTION = (
 
 
 class FakeCarbonio:
-    def __init__(self, fail_soap_times: int = 0, expire_session_once: bool = False):
+    def __init__(
+        self,
+        fail_soap_times: int = 0,
+        expire_session_once: bool = False,
+        soap_auth_expired_once: bool = False,
+    ):
+        self.soap_auth_expired_once = soap_auth_expired_once
         self.nodes = {
             ROOT: {"id": ROOT, "name": "ROOT", "__typename": "Folder", "parent": None},
             TARS: {"id": TARS, "name": "tars", "__typename": "Folder", "parent": ROOT},
@@ -75,6 +81,20 @@ class FakeCarbonio:
         if self.expire_session_once and path.startswith("/service/soap"):
             self.expire_session_once = False
             return httpx.Response(401)
+        if path.startswith("/service/soap/") and self.soap_auth_expired_once:
+            # Así responde Carbonio cuando vence la sesión SOAP: 200 con un Fault.
+            self.soap_auth_expired_once = False
+            return httpx.Response(
+                200,
+                json={
+                    "Body": {
+                        "Fault": {
+                            "Reason": {"Text": "auth credentials have expired"},
+                            "Detail": {"Error": {"Code": "service.AUTH_EXPIRED"}},
+                        }
+                    }
+                },
+            )
         if path.startswith("/service/soap/"):
             if self.fail_soap_times > 0:
                 self.fail_soap_times -= 1

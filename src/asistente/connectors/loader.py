@@ -4,6 +4,7 @@ Si un conector falla, los demás siguen y el fallo queda en el estado para la in
 """
 
 import asyncio
+import functools
 import logging
 import socket
 from collections.abc import Awaitable, Callable
@@ -154,6 +155,12 @@ class ConnectorManager:
         self.status: dict[str, ConnectorStatus] = {}
         self.levels: dict[str, Level] = {}  # nombre expuesto -> nivel en la política
         self.natives: dict[str, Any] = {}  # conectores nativos en marcha (p. ej. carbonio)
+        # Sesiones MCP que se pueden reabrir si el servidor se cae (p. ej. Plaud por stdio
+        # tras dormir la Mac): conexión, llamada real por herramienta y candado por conector.
+        self._connections: dict[str, dict] = {}
+        self._calls: dict[tuple[str, str], Any] = {}
+        self._reconnect_locks: dict[str, asyncio.Lock] = {}
+        self._generation: dict[str, int] = {}
         self._native_factories = native_factories or default_native_factories()
 
     @property
@@ -250,12 +257,10 @@ class ConnectorManager:
                 self._stack.push_async_callback(home.aclose)
                 home.watch()
             conn = await _connection(spec, account, self._settings, home.home if home else None)
-            client = MultiServerMCPClient({name: conn})
-            async with AsyncExitStack() as local:
-                session = await local.enter_async_context(client.session(name))
-                all_tools = await load_mcp_tools(session, server_name=name)
-                # Éxito: la sesión pasa a vivir con la aplicación.
-                self._stack.push_async_exit(local.pop_all())
+            all_tools = await self._open_session(name, conn)
+            self._connections[name] = conn
+            for tool in all_tools:
+                self._make_resilient(name, tool)
 
         # La política se aplica sobre el nombre base, igual para todas las cuentas.
         infos = [
@@ -289,8 +294,97 @@ class ConnectorManager:
             detail = f"{account.label}{f' ({email})' if email else ''}: {detail}"
         self.status[name] = ConnectorStatus(name, "ok", detail, infos)
 
+    async def _open_session(self, name: str, conn: dict) -> list[BaseTool]:
+        client = MultiServerMCPClient({name: conn})
+        async with AsyncExitStack() as local:
+            session = await local.enter_async_context(client.session(name))
+            tools = await load_mcp_tools(session, server_name=name)
+            # Éxito: la sesión pasa a vivir con la aplicación. Una sesión que murió puede
+            # fallar al cerrarse; eso no debe impedir cerrar las demás.
+            self._stack.push_async_exit(_quiet_exit(local.pop_all()))
+        return tools
+
+    def _make_resilient(self, name: str, tool: BaseTool) -> None:
+        """Si la sesión MCP se cerró, se reabre una vez y se repite la llamada."""
+        coroutine = getattr(tool, "coroutine", None)
+        if coroutine is None:
+            return
+        key = (name, tool.name)  # nombre base, antes del prefijo de cuenta
+        self._calls[key] = coroutine
+
+        @functools.wraps(coroutine)
+        async def call(*args: Any, **kwargs: Any) -> Any:
+            generation = self._generation.get(name, 0)
+            try:
+                return await self._calls[key](*args, **kwargs)
+            except Exception as exc:
+                if not is_session_closed(exc):
+                    raise
+                await self._reconnect(name, generation)
+            return await self._calls[key](*args, **kwargs)
+
+        tool.coroutine = call
+
+    async def _reconnect(self, name: str, generation: int) -> None:
+        lock = self._reconnect_locks.setdefault(name, asyncio.Lock())
+        async with lock:
+            if self._generation.get(name, 0) != generation:
+                return  # otra llamada ya la reabrió mientras esperábamos
+            log.warning("%s: la sesión MCP se cerró; se reabre", name)
+            try:
+                fresh = await asyncio.wait_for(
+                    self._open_session(name, self._connections[name]), STARTUP_TIMEOUT_S
+                )
+            except Exception as exc:
+                status = self.status.get(name)
+                infos = status.tools if status else []
+                self.status[name] = ConnectorStatus(
+                    name, "error", f"sesión caída: {_describe(exc)}", infos
+                )
+                raise
+            for tool in fresh:
+                if (name, tool.name) in self._calls and tool.coroutine is not None:
+                    self._calls[(name, tool.name)] = tool.coroutine
+            self._generation[name] = generation + 1
+            status = self.status.get(name)
+            if status and status.state != "ok":
+                self.status[name] = ConnectorStatus(name, "ok", "sesión reabierta", status.tools)
+
     async def aclose(self) -> None:
         await self._stack.aclose()
+
+
+def _quiet_exit(stack: AsyncExitStack):
+    async def exit_(*exc_info: Any) -> bool:
+        try:
+            await stack.aclose()
+        except BaseException as exc:  # noqa: BLE001
+            log.debug("Cierre de una sesión MCP con error: %s", _describe(exc))
+        return False
+
+    return exit_
+
+
+SESSION_CLOSED_NAMES = {"ClosedResourceError", "BrokenResourceError", "EndOfStream"}
+
+
+def is_session_closed(exc: BaseException) -> bool:
+    """La sesión MCP murió (proceso stdio terminado, conexión rota): se puede reabrir."""
+    seen: set[int] = set()
+    stack: list[BaseException | None] = [exc]
+    while stack:
+        e = stack.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if type(e).__name__ in SESSION_CLOSED_NAMES:
+            return True
+        if "connection closed" in str(e).lower() and type(e).__name__ == "McpError":
+            return True
+        if isinstance(e, BaseExceptionGroup):
+            stack.extend(e.exceptions)
+        stack.extend([e.__cause__, e.__context__])
+    return False
 
 
 NETWORK_RETRY_DELAYS_S = (2, 5, 10)

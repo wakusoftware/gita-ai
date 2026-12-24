@@ -630,8 +630,32 @@ def qwen_status() -> None:
 
 @app.command()
 def briefing() -> None:
-    """Genera el briefing ahora."""
-    _pending("H6")
+    """Genera el briefing ahora (dentro del contenedor: `docker compose exec asistente
+    asistente briefing`) y muestra el resumen."""
+    import asyncio
+
+    from asistente.api.runtime import start_runtime
+
+    async def run() -> dict | None:
+        rt = await start_runtime(Settings())
+        try:
+            return await rt.briefing.generate() if rt.briefing else None
+        finally:
+            await rt.aclose()
+
+    content = asyncio.run(run())
+    if content is None:
+        typer.echo("El briefing no está disponible.")
+        raise typer.Exit(1)
+    dia, proyectos = content["dia"], content["proyectos"] or {}
+    typer.echo(f"Briefing del {content['fecha']}")
+    if content.get("destacado"):
+        typer.echo(f"\n{content['destacado']}\n")
+    typer.echo(f"Reuniones hoy: {len(dia['agenda'].get('eventos', []))}")
+    typer.echo(f"Asignaciones vencidas: {dia['asignaciones'].get('vencidas_total', '—')}")
+    typer.echo(f"Para preparar: {len(content['preparar'])}")
+    typer.echo(f"Proyectos en riesgo o con atención: {proyectos.get('en_riesgo_total', '—')}")
+    typer.echo(f"Cambios desde el último briefing: {len(proyectos.get('cambios') or [])}")
 
 
 @app.command()

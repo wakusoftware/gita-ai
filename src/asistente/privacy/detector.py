@@ -225,6 +225,9 @@ class QwenDetector:
         self._sem = asyncio.Semaphore(max(1, config.parallel))
         self._cache: OrderedDict[str, list[Entity]] = OrderedDict()
         self._system = PROMPT.format(allow=", ".join(config.allow) or "(ninguna)")
+        # La clave cambia si cambia el modelo, el prompt o la lista permitida.
+        self._salt = hashlib.sha256(f"{config.model}\n{self._system}".encode()).hexdigest()[:16]
+        self.store: DetectionCache | None = None  # caché persistente (se conecta al abrir la base)
         self.ok: bool | None = None
         self.degraded = False
         self.last_error: str | None = None
@@ -248,10 +251,15 @@ class QwenDetector:
     async def _detect_chunk(self, text: str) -> list[Entity]:
         if not worth_checking(text):
             return []
-        key = hashlib.sha256(text.encode()).hexdigest()
+        key = hashlib.sha256(f"{self._salt}\n{text}".encode()).hexdigest()
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
+        if self.store is not None:
+            stored = await self.store.get(key)
+            if stored is not None:
+                self._remember(key, stored)
+                return stored
         try:
             async with self._sem:
                 entities = await self._ask(text)
@@ -262,10 +270,15 @@ class QwenDetector:
             log.warning("Qwen no disponible (%s); se usa spaCy", self.last_error)
             return self.fallback.detect_sync(text)
         self.ok, self.degraded, self.last_error = True, False, None
+        self._remember(key, entities)
+        if self.store is not None:
+            await self.store.put(key, entities)
+        return entities
+
+    def _remember(self, key: str, entities: list[Entity]) -> None:
         self._cache[key] = entities
         if len(self._cache) > self.config.cache_size:
             self._cache.popitem(last=False)
-        return entities
 
     async def _ask(self, text: str) -> list[Entity]:
         body = {
@@ -329,3 +342,58 @@ class QwenDetector:
             "respaldos": self.fallbacks,
             "error": self.last_error,
         }
+
+
+class DetectionCache:
+    """Caché persistente de detecciones (la de memoria se pierde al reiniciar el contenedor).
+
+    Sin ella, el primer turno tras un reinicio en una conversación larga vuelve a pasar todo
+    el historial por Qwen (minutos). Guarda solo las entidades halladas, en la misma base que
+    ya tiene las conversaciones con los valores reales; los fragmentos del respaldo spaCy no
+    se guardan.
+    """
+
+    def __init__(self, db: Any, max_rows: int = 200_000):
+        self.db = db
+        self.max_rows = max_rows
+
+    async def setup(self) -> None:
+        await self.db.execute(
+            "CREATE TABLE IF NOT EXISTS privacy_detections ("
+            " clave TEXT PRIMARY KEY, entidades TEXT NOT NULL, creado TEXT NOT NULL)"
+        )
+        rows = await self.db.fetchall("SELECT COUNT(*) FROM privacy_detections")
+        if rows and rows[0][0] > self.max_rows:
+            await self.db.execute(
+                "DELETE FROM privacy_detections WHERE clave IN (SELECT clave FROM"
+                " privacy_detections ORDER BY creado LIMIT ?)",
+                (rows[0][0] - self.max_rows,),
+            )
+
+    async def get(self, key: str) -> list[Entity] | None:
+        try:
+            rows = await self.db.fetchall(
+                "SELECT entidades FROM privacy_detections WHERE clave = ?", (key,)
+            )
+        except Exception:  # noqa: BLE001 - la caché nunca rompe la seudonimización
+            log.warning("No se pudo leer la caché de detecciones", exc_info=True)
+            return None
+        if not rows:
+            return None
+        return [(str(v), str(k)) for v, k in json.loads(rows[0][0])]
+
+    async def put(self, key: str, entities: list[Entity]) -> None:
+        from datetime import UTC, datetime
+
+        try:
+            await self.db.execute(
+                "INSERT INTO privacy_detections (clave, entidades, creado) VALUES (?, ?, ?)"
+                " ON CONFLICT (clave) DO NOTHING",
+                (
+                    key,
+                    json.dumps(entities, ensure_ascii=False),
+                    datetime.now(UTC).isoformat(timespec="seconds"),
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            log.warning("No se pudo guardar en la caché de detecciones", exc_info=True)

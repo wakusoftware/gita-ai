@@ -5,6 +5,7 @@ from pathlib import Path
 # Las pruebas no leen el Llavero real; las evaluaciones lo habilitan con real_env_settings().
 os.environ["ASISTENTE_KEYCHAIN"] = "0"
 os.environ.setdefault("VOICE_WARM_ACK", "0")  # sin sintetizar acuses al arrancar
+os.environ.setdefault("BRIEFING_ENABLED", "0")  # sin briefing programado en las pruebas
 
 import pytest
 import yaml

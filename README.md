@@ -197,6 +197,18 @@ Las escrituras, las aprobaciones, la memoria, las tareas y los documentos siguen
 - **Modo HUD** en el menú: pantalla completa con la voz al centro. Pulsa el orbe (o Espacio) para hablar; late con tu voz y con la respuesta. `Esc` vuelve al chat.
 - Paneles: agenda de hoy, compromisos abiertos de tus reuniones (Plaud) y el detalle de la última respuesta, con cada fuente que se consulta en vivo. Se arman sin el modelo.
 - Si una respuesta deja una aprobación pendiente, el HUD avisa y te lleva al chat para aprobarla.
+- **Proyectos en riesgo y Portafolio:** los proyectos en riesgo alto y los gráficos de Proyectos GITA y GSI (riesgo, fases, avance real frente al esperado). «Ampliar», o di «muéstrame los proyectos», para verlos completos con los grupos y la tendencia.
+
+## Briefing diario
+
+- **Cuándo:** de lunes a viernes a `BRIEFING_TIME` (`.env`). Si el asistente estaba apagado, se genera al arrancar. También con «Generar ahora» en la vista **Briefing** o `docker compose exec asistente asistente briefing`.
+- **Qué trae:**
+  - **Lo más importante**, redactado por el modelo sobre datos seudonimizados.
+  - **Tu día:** la agenda con solapamientos y huecos, y las asignaciones vencidas, que vencen hoy o están bloqueadas.
+  - **Para preparar:** la última minuta relacionada con cada reunión de hoy, con sus compromisos abiertos.
+  - **Proyectos:** los que están en riesgo o necesitan atención, con su motivo, y los cambios desde el briefing anterior.
+  - **Reuniones recientes** y el portafolio con gráficos.
+- **Reglas:** «En riesgo» y los días del briefing se ajustan en `config/briefing.yaml`. Cada briefing se guarda; el selector muestra los anteriores.
 
 ## Dictado local (micrófono en el chat)
 

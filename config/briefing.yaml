@@ -1,0 +1,38 @@
+# Briefing diario (spec 9.1) y portafolio de proyectos del HUD (10.2).
+# La hora sale de BRIEFING_TIME (.env) y la zona de TIMEZONE.
+
+dias: [lun, mar, mie, jue, vie]   # días con briefing automático (decisión del dueño, 2026-12-21)
+
+jornada: ["08:00", "17:00"]       # para calcular los huecos libres del día
+reuniones_recientes_horas: 48     # sección «Reuniones recientes»
+minutas_relacionadas_dias: 90     # «Para preparar»: minutas anteriores que se miran
+
+# Proyecto «en riesgo» (solo los activos). Ajustable sin tocar el código.
+riesgo:
+  alto: [Alto]                    # valores de la columna Riesgo que lo marcan en rojo
+  medio: [Medio]                  # … y en ámbar
+  desvio_alto: 15                 # puntos de avance por debajo del esperado
+  desvio_medio: 8
+  dias_para_cierre: 14            # cierra pronto con avance < 90 % (o sin avance cargado)
+max_en_riesgo: 8                  # cuántos se listan en el briefing (el resto, contado)
+
+# Fases que ya no cuentan como activas, y orden de las fases en los gráficos.
+fases_cerradas: [Completado, Cancelado, Cerrado]
+orden_fases:
+  - En conceptualización
+  - Por iniciar
+  - Planeación
+  - En procura
+  - En ejecución
+  - Revisión
+  - En cierre
+  - Completado
+  - Cancelado
+
+# Tableros del portafolio (claves de config/monday_boards.yaml) y cómo se agrupan:
+# «grupo» = los grupos del tablero; otro valor = la etiqueta de una columna.
+tableros:
+  - key: proyectos_gita
+    agrupar: grupo
+  - key: proyectos_gsi
+    agrupar: subgerencia responsable

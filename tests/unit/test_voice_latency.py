@@ -164,3 +164,46 @@ def test_eleven_speech_streams_pcm_and_sends_only_the_text():
     )
     with pytest.raises(SpeechError):
         asyncio.run(collect(bad, "Hola."))
+
+
+def test_voice_turns_ask_for_brief_answers(settings):
+    from asistente.agent.builder import SCREEN_FORMAT, VOICE_FORMAT, render_system_prompt
+
+    spoken = render_system_prompt(settings, voice=True)
+    written = render_system_prompt(settings)
+    assert VOICE_FORMAT in spoken and SCREEN_FORMAT not in spoken
+    assert SCREEN_FORMAT in written and VOICE_FORMAT not in written
+
+
+def test_stale_tool_results_are_trimmed_only_from_previous_turns():
+    """Las páginas y búsquedas de turnos anteriores no viajan enteras en cada pregunta."""
+    from langchain.agents.middleware import ModelRequest
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    from asistente.agent.builder import StaleToolResults
+
+    big = "x" * 5000
+    call = lambda i: AIMessage("", tool_calls=[{"id": i, "name": "leer_pagina", "args": {}}])  # noqa: E731
+    messages = [
+        HumanMessage("Investiga esto"),
+        call("a"),
+        ToolMessage(big, tool_call_id="a", name="leer_pagina"),
+        ToolMessage("corto", tool_call_id="b", name="buscar_web"),
+        AIMessage("Este es el informe."),
+        HumanMessage("¿Quién eres tú?"),
+        call("c"),
+        ToolMessage(big, tool_call_id="c", name="leer_pagina"),  # turno en curso: intacto
+    ]
+    seen = {}
+
+    async def handler(request):
+        seen["messages"] = request.messages
+        return AIMessage("ok")
+
+    request = ModelRequest(model=None, messages=messages, system_message=None, tools=[])
+    asyncio.run(StaleToolResults().awrap_model_call(request, handler))
+    sent = seen["messages"]
+    assert "omitido (5000 caracteres)" in sent[2].content and sent[2].tool_call_id == "a"
+    assert sent[3].content == "corto"
+    assert sent[7].content == big
+    assert messages[2].content == big  # el historial guardado no cambia

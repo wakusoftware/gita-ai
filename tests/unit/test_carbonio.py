@@ -71,6 +71,15 @@ async def test_relogin_when_session_expires():
     await c.aclose()
 
 
+async def test_relogin_when_soap_says_auth_expired():
+    """El correo responde «auth credentials have expired» dentro de un Fault: se reentra."""
+    fake = FakeCarbonio(soap_auth_expired_once=True)
+    c = make_client(fake)
+    await Mail(c).search("in:inbox")
+    assert fake.logins == 2
+    await c.aclose()
+
+
 # --- correo ---------------------------------------------------------------------
 
 

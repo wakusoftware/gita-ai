@@ -116,12 +116,16 @@ def create_app(
                 lambda hilo: _pending(rt, hilo),
             )
             app.state.jobs.start()
+        if rt.briefing is not None:
+            rt.briefing.start()  # briefing diario a BRIEFING_TIME (9.1)
         boot.update(listo=True, paso="Listo")
 
     async def close_runtime(app: FastAPI) -> None:
         if app.state.jobs is not None:
             await app.state.jobs.stop()
         await turns.aclose()
+        if app.state.runtime is not None and app.state.runtime.briefing is not None:
+            await app.state.runtime.briefing.stop()
         if app.state.runtime is not None:
             await app.state.runtime.aclose()
 
@@ -186,6 +190,30 @@ def create_app(
         if rt.hud is None:
             raise HTTPException(503, "El HUD no está disponible.")
         return await rt.hud.snapshot(fresh)
+
+    @app.get("/api/briefing", dependencies=auth)
+    async def briefing(rt: Runtime = Depends(runtime), fecha: str | None = None) -> dict[str, Any]:
+        """Briefing del día (9.1): el último, o el de `fecha` (AAAA-MM-DD), y los días guardados."""
+        if rt.briefing is None:
+            raise HTTPException(503, "El briefing no está disponible.")
+        content = await (rt.briefing.store.get(fecha) if fecha else rt.briefing.latest())
+        return {"briefing": content, "fechas": await rt.briefing.store.dates()}
+
+    @app.post("/api/briefing/run", dependencies=auth)
+    async def briefing_run(rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """Genera el briefing ahora (reemplaza el de hoy)."""
+        if rt.briefing is None:
+            raise HTTPException(503, "El briefing no está disponible.")
+        content = await rt.briefing.generate()
+        await _audit_job(rt, "generar_briefing", content["fecha"])
+        return {"briefing": content, "fechas": await rt.briefing.store.dates()}
+
+    @app.get("/api/portafolio", dependencies=auth)
+    async def portafolio(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:
+        """Portafolio de Proyectos GITA y GSI para los gráficos del HUD (sin modelo)."""
+        if rt.briefing is None:
+            raise HTTPException(503, "El portafolio no está disponible.")
+        return await rt.briefing.portfolio_view(fresh)
 
     @app.get("/api/voice/ack", dependencies=auth)
     async def voice_ack(rt: Runtime = Depends(runtime)) -> Response:

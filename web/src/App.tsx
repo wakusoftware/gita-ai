@@ -13,6 +13,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   fetchApprovals,
+  fetchBriefing,
   fetchFileBlob,
   fetchStatus,
   fetchThread,
@@ -40,6 +41,7 @@ import {
   type ToolTrace,
 } from "./api";
 import { MemoryPanel } from "./Memory";
+import { BriefingView } from "./Briefing";
 import { STATE_LABELS, TasksPanel, useJobs, type TaskNotice } from "./Tasks";
 
 type Turn =
@@ -63,10 +65,14 @@ export default function App() {
   const [research, setResearch] = useState(false); // modo investigación profunda
   const [dictationError, setDictationError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Siguiendo un turno que empezó antes (p. ej. tras recargar): la voz no espera por él.
+  const [following, setFollowing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [viewer, setViewer] = useState<GeneratedFile | null>(null);
-  const [view, setView] = useState<"chat" | "memoria" | "tareas">("chat");
+  const [view, setView] = useState<"chat" | "memoria" | "tareas" | "briefing">(
+    "chat",
+  );
   const [notices, setNotices] = useState<(TaskNotice & { key: number })[]>([]);
   const [memoryPending, setMemoryPending] = useState(0);
 
@@ -137,6 +143,7 @@ export default function App() {
     abort.current?.abort();
     abort.current = null;
     setBusy(false);
+    setFollowing(false);
   };
 
   const openThread = async (id: string) => {
@@ -150,7 +157,10 @@ export default function App() {
       setTurns(restored);
       const controller = new AbortController();
       abort.current = controller;
+      setFollowing(true);
+      const mine = generation.current;
       await run((apply) => followThread(id, apply, controller.signal));
+      if (generation.current === mine) setFollowing(false);
       return;
     }
     if (t.pending_approval) {
@@ -258,26 +268,32 @@ export default function App() {
     }
   };
 
-  const send = async (text?: string, voz = false): Promise<string | null> => {
+  // `fresh`: en una conversación nueva (la voz, cuando la abierta sigue trabajando).
+  const send = async (
+    text?: string,
+    voz = false,
+    fresh = false,
+  ): Promise<string | null> => {
     let message = (text ?? input).trim();
-    if (!message || busy) return null;
+    if (!message || (busy && !fresh)) return null;
     if (text === undefined) setInput("");
     if (research && text === undefined) {
       message = `${RESEARCH_PREFIX} ${message}`;
       setResearch(false);
     }
     setTurns((prev) => [
-      ...prev,
+      ...(fresh ? [] : prev),
       { role: "user", text: message },
       { role: "assistant", text: "", tools: [], pending: true },
     ]);
     const controller = new AbortController();
     abort.current = controller;
-    let thread = threadId;
+    const target = fresh ? null : threadId;
+    let thread = target;
     await run((apply) =>
       streamChat(
         message,
-        threadId,
+        target,
         (e) => {
           if (e.event === "thread") thread = e.data.id;
           apply(e);
@@ -298,7 +314,11 @@ export default function App() {
     if (!text.trim()) return setVoice("idle");
     setVoice("thinking");
     const ack = playAck(); // «Déjame revisar.» mientras consulta
-    const thread = await send(text, true);
+    // Si la conversación abierta sigue trabajando (se retomó al recargar), no se espera por
+    // ella: la pregunta va a una conversación nueva y aquella termina en el servidor.
+    const fresh = busy && following;
+    if (fresh) detach();
+    const thread = await send(text, true, fresh);
     ack.stop();
     if (!thread) return setVoice("idle");
     setVoice("speaking");
@@ -380,6 +400,45 @@ export default function App() {
     refreshThreads();
   }, []);
   const tasks = useJobs(notify);
+
+  // Aviso del briefing diario (9.1): notificación de macOS cuando aparece uno nuevo.
+  useEffect(() => {
+    const check = () =>
+      fetchBriefing()
+        .then(({ briefing }) => {
+          if (!briefing) return;
+          let seen: string | null = null;
+          try {
+            seen = localStorage.getItem("briefing-visto");
+            localStorage.setItem("briefing-visto", briefing.generado);
+          } catch {
+            return;
+          }
+          const fresh =
+            Date.now() - new Date(briefing.generado).getTime() < 2 * 3600_000;
+          if (seen === null || seen === briefing.generado || !fresh) return;
+          if (
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+          ) {
+            const note = new Notification("Tu briefing del día está listo", {
+              body:
+                briefing.destacado ??
+                "Agenda, asignaciones y proyectos en riesgo.",
+              tag: `briefing-${briefing.fecha}`,
+            });
+            note.onclick = () => {
+              window.focus();
+              setHud(false);
+              setView("briefing");
+            };
+          }
+        })
+        .catch(() => {});
+    void check();
+    const t = setInterval(check, 5 * 60_000);
+    return () => clearInterval(t);
+  }, []);
   const currentRun = tasks.jobs.ejecuciones.find((r) => r.hilo === threadId);
   // Cuando cambia una tarea, la lista de conversaciones también (punto de "trabajando").
   useEffect(() => {
@@ -464,9 +523,20 @@ export default function App() {
           )}
         </button>
         <button
+          className={view === "briefing" ? "nav-item active" : "nav-item"}
+          onClick={() =>
+            setView((v) => (v === "briefing" ? "chat" : "briefing"))
+          }
+        >
+          <Icon d={ICONS.briefing} />
+          Briefing
+        </button>
+        <button
           className="nav-item"
           onClick={() => {
-            setView("chat");
+            // El HUD usa su propia conversación: la voz nunca cae en una investigación u
+            // otra conversación larga que esté abierta (sigue en Recientes).
+            newThread();
             setHud(true);
           }}
           title="Pantalla completa con la voz al centro"
@@ -527,6 +597,17 @@ export default function App() {
           <div className="memory">
             <div className="column">
               <MemoryPanel onChange={refreshMemoryCount} />
+            </div>
+          </div>
+        </main>
+      ) : view === "briefing" ? (
+        <main className="chat">
+          <div className="topbar">
+            <span className="title">Briefing</span>
+          </div>
+          <div className="memory">
+            <div className="column wide">
+              <BriefingView />
             </div>
           </div>
         </main>
@@ -729,7 +810,7 @@ export default function App() {
           turn={hudTurn}
           voice={voice}
           voiceEnabled={!!status?.dictation?.ok && !!status?.voice?.ok}
-          busy={busy}
+          busy={busy && !following}
           spoken={spoken}
           error={dictationError}
           playbackLevel={() => playback.current?.level() ?? 0}
@@ -1513,6 +1594,7 @@ function Field({ name, value }: { name: string; value: unknown }) {
 const ICONS = {
   plus: "M12 5v14M5 12h14",
   tasks: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+  briefing: "M4 6h16M4 11h16M4 16h8M14 17l2.5 2.5L21 15",
   hud: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   research:
     "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35M8 11h6M11 8v6",

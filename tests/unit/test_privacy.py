@@ -335,3 +335,34 @@ def test_proper_noun_accepts_symbols_and_versions():
 
     assert _proper_noun("Ernst & Young") and _proper_noun("Tesorero 2.0")
     assert not _proper_noun("el comité") and not _proper_noun("2026")
+
+
+async def test_qwen_persistent_cache_survives_restart(tmp_path):
+    """Tras reiniciar, lo ya analizado sale de la base: no se vuelve a llamar a Qwen."""
+    import aiosqlite
+
+    from asistente.db import SqliteDatabase
+    from asistente.privacy.detector import DetectionCache
+
+    async with aiosqlite.connect(tmp_path / "c.db") as conn:
+        store = DetectionCache(SqliteDatabase(conn))
+        await store.setup()
+        text = "Reunión con Carla Ruiz sobre el Proyecto Atalaya."
+        first, second = FakeQwen(), FakeQwen()
+        a = qwen_engine(first)
+        a.detector.store = store
+        [out_a], _ = await apseudo(a, text)
+        b = qwen_engine(second)  # «reinicio»: caché en memoria vacía
+        b.detector.store = store
+        [out_b], _ = await apseudo(b, text)
+        assert first.calls == 1 and second.calls == 0
+        assert out_a == out_b and "Carla Ruiz" not in out_b
+
+
+def test_weekday_is_not_an_amount():
+    """«jueves 24» contiene «ves 24» (bolívares, VES): no es un monto."""
+    engine = PrivacyEngine(PrivacyConfig.load(ROOT / "config"))
+    vault = engine.vault("dias")
+    text = "La reunión es el jueves 24 y el pago de VES 1.200 sigue pendiente."
+    out = engine.pseudonymize(text, vault, ner=False)
+    assert "jueves 24" in out and "VES 1.200" not in out
