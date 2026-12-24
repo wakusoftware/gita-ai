@@ -20,6 +20,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from asistente.api.local_only import LocalOnlyMiddleware
 from asistente.api.runtime import Runtime, start_runtime
 from asistente.api.turns import Turn, TurnRegistry
 from asistente.audit.store import AuditRow, args_summary
@@ -165,6 +166,8 @@ def create_app(
 
     app = FastAPI(title="Asistente", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.session_token = session_token
+    # Solo desde la propia Mac: Host y Origin locales (contra DNS rebinding y CSRF).
+    app.add_middleware(LocalOnlyMiddleware, extra_hosts=frozenset(settings.allowed_hosts))
 
     def runtime(request: Request) -> Runtime:
         rt = request.app.state.runtime

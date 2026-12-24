@@ -32,6 +32,11 @@ async def on_board(board: int, item: int) -> bool:
         ("delete_item", {"itemId": 5001}, True),
         ("delete_item", {"itemId": 6001}, False),
         ("delete_item", {}, False),
+        # Un boardId de solo lectura no "demuestra" nada: delete_item y create_update no lo
+        # usan al ejecutar, así que borraría el elemento 6001 del tablero 2002.
+        ("delete_item", {"itemId": 6001, "boardId": 2002}, False),
+        ("create_update", {"itemId": 6001, "boardId": 2002, "body": "hola"}, False),
+        ("delete_item", {"itemId": 5001, "boardId": 1001}, True),
         ("get_board_info", {"boardId": 2002}, True),  # lectura: fuera del alcance de la barrera
     ],
 )

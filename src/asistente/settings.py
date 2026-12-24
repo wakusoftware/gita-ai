@@ -119,6 +119,9 @@ class Settings(BaseSettings):
     # En el contenedor se escucha en 0.0.0.0; compose publica solo en 127.0.0.1.
     app_host: str = "127.0.0.1"
     app_port: int = 8787
+    # Nombres de host extra aceptados además de 127.0.0.1, localhost y ::1 (vacío en uso
+    # normal; las pruebas añaden "testserver"). Ver api/local_only.py.
+    allowed_hosts: list[str] = []
     # SQLite en pruebas y en la Mac; Postgres + pgvector en el contenedor (compose lo fija).
     database_url: str = "sqlite:///./data/asistente.db"
     postgres_password: SecretStr | None = None  # Docker secret generado en el Llavero

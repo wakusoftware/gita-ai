@@ -6,6 +6,7 @@ from pathlib import Path
 os.environ["ASISTENTE_KEYCHAIN"] = "0"
 os.environ.setdefault("VOICE_WARM_ACK", "0")  # sin sintetizar acuses al arrancar
 os.environ.setdefault("BRIEFING_ENABLED", "0")  # sin briefing programado en las pruebas
+os.environ.setdefault("ALLOWED_HOSTS", '["testserver"]')  # Host de TestClient
 
 import pytest
 import yaml

@@ -44,13 +44,16 @@ class WriteGuard:
 
         board = _as_int(args.get("boardId"))
         item = _as_int(args.get("itemId"))
-        if tool_name in ("create_item", "change_item_column_values") and (
+        # Un boardId dado tiene que ser escribible en toda herramienta: `delete_item` y
+        # `create_update` ni siquiera lo usan al ejecutar, así que no puede servir para
+        # "demostrar" que un elemento de otro tablero está permitido.
+        if (board is not None or tool_name in ("create_item", "change_item_column_values")) and (
             board not in self._boards
         ):
             return f"Solo se permite escribir en los tableros {sorted(self._boards)}."
         if item is not None:
-            boards = [board] if board is not None else sorted(self._boards)
-            for b in boards:
+            # La pertenencia se comprueba solo contra los tableros escribibles.
+            for b in sorted(self._boards):
                 if await self._item_on_board(b, item):
                     return None
             return f"El elemento {item} no pertenece a un tablero habilitado para escritura."

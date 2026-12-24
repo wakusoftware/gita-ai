@@ -70,6 +70,35 @@ def test_index_injects_session_token(client):
     assert client.headers["X-Session-Token"] in html
 
 
+def test_dns_rebinding_host_is_rejected(client):
+    """Un dominio ajeno que resuelve a 127.0.0.1 no recibe la página con el token."""
+    token = client.headers["X-Session-Token"]
+    for host in ("evil.example", "evil.example:8787", "192.168.1.20:8787"):
+        r = client.get("/", headers={"Host": host})
+        assert r.status_code == 403, host
+        assert token not in r.text
+        assert client.get("/api/status", headers={"Host": host}).status_code == 403
+    for host in ("127.0.0.1:8787", "localhost:8787", "[::1]:8787", "localhost"):
+        assert client.get("/", headers={"Host": host}).status_code == 200, host
+
+
+def test_foreign_origin_cannot_change_anything(client):
+    body = {"message": "hola"}
+    r = client.post("/api/chat", json=body, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+    r = client.post("/api/chat", json=body, headers={"Origin": "null"})
+    assert r.status_code == 403
+
+
+def test_hostname_parsing():
+    from asistente.api.local_only import hostname
+
+    assert hostname("LOCALHOST:8787") == "localhost"
+    assert hostname("[::1]:8787") == "::1"
+    assert hostname("::1") == "::1"
+    assert hostname("127.0.0.1") == "127.0.0.1"
+
+
 def test_status_reports_connectors_and_model(client):
     body = client.get("/api/status").json()
     assert body["model"] == {"provider": "openai", "name": "fake"}
