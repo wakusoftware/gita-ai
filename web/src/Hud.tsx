@@ -1,7 +1,7 @@
 // Modo HUD (spec 10.2): pantalla completa con la voz al centro. Diseño original: anillos,
 // rejilla y paneles con esquinas marcadas; no reproduce la interfaz de ninguna película.
 // Todo lo que se ve aquí está también en el modo chat.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -14,6 +14,32 @@ import {
 } from "./api";
 import { PortfolioBoards, RiskList } from "./Portfolio";
 import { useVoiceCapture, type VoiceState } from "./Dictation";
+// three.js solo se descarga al entrar al HUD.
+const Orb3D = lazy(() => import("./Orb3D"));
+const HudStage = lazy(() => import("./HudStage"));
+
+// Panel que se ilumina cuando el asistente consulta cada fuente (la línea de luz del orbe).
+const PANEL_OF: Record<string, string> = {
+  Agenda: "hud-agenda",
+  Plaud: "hud-commit",
+  Monday: "hud-risk",
+};
+const panelFor = (source: string) => PANEL_OF[source] ?? "hud-detail";
+
+type Beam = { panel: string; d: string; x: number; y: number };
+
+// Una fuente sigue "encendida" un momento después de terminar, para que se vea el pulso.
+function useLingering(keys: string[], ms: number): string[] {
+  const [shown, setShown] = useState<string[]>([]);
+  const joined = keys.join("|");
+  useEffect(() => {
+    const now = joined ? joined.split("|") : [];
+    setShown((prev) => [...new Set([...prev, ...now])]);
+    const t = setTimeout(() => setShown(now), ms);
+    return () => clearTimeout(t);
+  }, [joined, ms]);
+  return shown;
+}
 
 export type HudTurn = {
   question: string | null;
@@ -23,6 +49,15 @@ export type HudTurn = {
   approval: boolean;
   error?: string;
 };
+
+const ORB_2D = (
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <circle className="ring r1" cx="100" cy="100" r="92" />
+    <circle className="ring r2" cx="100" cy="100" r="78" />
+    <circle className="ring r3" cx="100" cy="100" r="64" />
+    <circle className="core" cx="100" cy="100" r="40" />
+  </svg>
+);
 
 const STATE_TEXT: Record<VoiceState, string> = {
   idle: "En espera · pulsa el orbe o Espacio para hablar",
@@ -114,6 +149,33 @@ export default function Hud({
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const orb = useRef<HTMLButtonElement | null>(null);
+  const root = useRef<HTMLDivElement | null>(null);
+
+  // Paralaje: el mouse mueve un poco el escenario y los paneles según su profundidad.
+  const pointer = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const target = { x: 0, y: 0 };
+    const onMove = (e: MouseEvent) => {
+      target.x = (e.clientX / window.innerWidth) * 2 - 1;
+      target.y = (e.clientY / window.innerHeight) * 2 - 1;
+    };
+    let frame = 0;
+    const tick = () => {
+      const p = pointer.current;
+      p.x += (target.x - p.x) * 0.06;
+      p.y += (target.y - p.y) * 0.06;
+      root.current?.style.setProperty("--mx", p.x.toFixed(4));
+      root.current?.style.setProperty("--my", p.y.toFixed(4));
+      frame = requestAnimationFrame(tick);
+    };
+    window.addEventListener("mousemove", onMove);
+    frame = requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 
   // Paneles: al entrar, cada minuto y después de cada respuesta.
   const answered = turn && !turn.pending ? turn.answer : null;
@@ -171,6 +233,7 @@ export default function Hud({
   micLevel.current = capture.level;
   const voiceLevel = useRef(playbackLevel);
   voiceLevel.current = playbackLevel;
+  const orbLevel = useRef(0); // nivel suavizado, también para el orbe 3D
   useEffect(() => {
     let frame = 0;
     let smooth = 0;
@@ -182,6 +245,7 @@ export default function Hud({
             ? voiceLevel.current()
             : 0;
       smooth = smooth * 0.75 + raw * 0.25;
+      orbLevel.current = smooth;
       orb.current?.style.setProperty("--lvl", smooth.toFixed(3));
       frame = requestAnimationFrame(tick);
     };
@@ -190,12 +254,64 @@ export default function Hud({
   }, [voice]);
 
   const scanning = turn?.tools ?? [];
+  const lit = useLingering(
+    [...new Set(scanning.filter((t) => !t.done).map((t) => panelFor(sourceOf(t))))],
+    1400,
+  );
+
+  // Líneas de luz del orbe al borde más cercano de cada panel encendido.
+  const [beams, setBeams] = useState<Beam[]>([]);
+  useEffect(() => {
+    const measure = () => {
+      const host = root.current?.getBoundingClientRect();
+      const o = orb.current?.getBoundingClientRect();
+      if (!host || !o || lit.length === 0) return setBeams([]);
+      const cx = o.left + o.width / 2 - host.left;
+      const cy = o.top + o.height / 2 - host.top;
+      const r = o.width * 0.42;
+      const out: Beam[] = [];
+      for (const panel of lit) {
+        const el = root.current?.querySelector(`.${panel}`);
+        if (!el) continue;
+        const b = el.getBoundingClientRect();
+        const px = Math.min(Math.max(cx + host.left, b.left), b.right) - host.left;
+        const py = Math.min(Math.max(cy + host.top, b.top), b.bottom) - host.top;
+        const ang = Math.atan2(py - cy, px - cx);
+        const sx = cx + Math.cos(ang) * r;
+        const sy = cy + Math.sin(ang) * r;
+        const mx = (sx + px) / 2;
+        const my = (sy + py) / 2 - Math.abs(px - sx) * 0.12; // curva apenas
+        out.push({ panel, d: `M${sx},${sy} Q${mx},${my} ${px},${py}`, x: px, y: py });
+      }
+      setBeams(out);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [lit]);
+  const litClass = (panel: string) => (lit.includes(panel) ? " lit" : "");
   const connected = (status?.connectors ?? []).filter((c) => c.state === "ok");
   const name = status?.assistant ?? "Asistente";
 
   return (
-    <div className="hud" role="dialog" aria-label={`Modo HUD de ${name}`}>
-      <div className="hud-grid" aria-hidden="true" />
+    <div ref={root} className="hud" role="dialog" aria-label={`Modo HUD de ${name}`}>
+      <Suspense fallback={<div className="hud-grid" aria-hidden="true" />}>
+        <HudStage
+          pointer={pointer}
+          fallback={<div className="hud-grid" aria-hidden="true" />}
+        />
+      </Suspense>
+      {beams.length > 0 && (
+        <svg className="hud-beams" aria-hidden="true">
+          {beams.map((b) => (
+            <g key={b.panel}>
+              <path className="beam-glow" d={b.d} />
+              <path className="beam" d={b.d} />
+              <circle className="beam-end" cx={b.x} cy={b.y} r="3" />
+            </g>
+          ))}
+        </svg>
+      )}
       <header className="hud-top">
         <div className="hud-brand">
           <span className="hud-dot" /> {name.toUpperCase()} · MODO HUD
@@ -221,7 +337,7 @@ export default function Hud({
         </div>
       </header>
 
-      <section className="hud-panel hud-agenda">
+      <section className={"hud-panel hud-agenda" + litClass("hud-agenda")}>
         <h3>Agenda de hoy</h3>
         {!panels && <p className="hud-muted">Cargando…</p>}
         {panels && panels.agenda.eventos.length === 0 && (
@@ -262,12 +378,9 @@ export default function Hud({
           aria-label={STATE_TEXT[voice]}
           title={STATE_TEXT[voice]}
         >
-          <svg viewBox="0 0 200 200" aria-hidden="true">
-            <circle className="ring r1" cx="100" cy="100" r="92" />
-            <circle className="ring r2" cx="100" cy="100" r="78" />
-            <circle className="ring r3" cx="100" cy="100" r="64" />
-            <circle className="core" cx="100" cy="100" r="40" />
-          </svg>
+          <Suspense fallback={ORB_2D}>
+            <Orb3D state={voice} level={() => orbLevel.current} fallback={ORB_2D} />
+          </Suspense>
         </button>
         <div className="hud-state">
           {voiceEnabled
@@ -302,7 +415,7 @@ export default function Hud({
         {error && <div className="hud-error">{error}</div>}
       </section>
 
-      <section className="hud-panel hud-commit">
+      <section className={"hud-panel hud-commit" + litClass("hud-commit")}>
         <h3>Compromisos abiertos</h3>
         {!panels && <p className="hud-muted">Cargando…</p>}
         {panels && panels.compromisos.items.length === 0 && (
@@ -329,7 +442,7 @@ export default function Hud({
         </ul>
       </section>
 
-      <section className="hud-panel hud-risk">
+      <section className={"hud-panel hud-risk" + litClass("hud-risk")}>
         <h3>Proyectos en riesgo</h3>
         {!portfolio && <p className="hud-muted">Cargando…</p>}
         {portfolio && !portfolio.ok && (
@@ -361,7 +474,7 @@ export default function Hud({
         )}
       </section>
 
-      <section className="hud-panel hud-portfolio">
+      <section className={"hud-panel hud-portfolio" + litClass("hud-portfolio")}>
         <h3>
           Portafolio
           {portfolio?.ok && (
@@ -405,7 +518,7 @@ export default function Hud({
         </div>
       )}
 
-      <section className="hud-panel hud-detail">
+      <section className={"hud-panel hud-detail" + litClass("hud-detail")}>
         <h3>Detalle</h3>
         {turn?.error && <p className="hud-error">{turn.error}</p>}
         {turn?.answer ? (

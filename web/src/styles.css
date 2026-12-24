@@ -471,6 +471,11 @@ svg.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: no
 .hud-orb:disabled { cursor: default; }
 .hud-orb:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 6px; }
 .hud-orb svg { width: 100%; height: 100%; overflow: visible; }
+/* Orbe 3D (rama 3d-hud): el lienzo ocupa el botón y crece un poco para que las órbitas
+   respiren; la escala por volumen la hace la escena, no el botón. */
+.hud-orb:has(.orb3d) { transform: none; }
+.orb3d { width: 112%; height: 112%; margin: -6%; pointer-events: none; }
+.orb3d canvas { display: block; }
 .hud-orb .ring { fill: none; stroke: currentColor; transform-origin: 100px 100px; }
 .hud-orb .r1 { stroke-width: 1; stroke-dasharray: 2 6; opacity: 0.6; animation: hud-spin 40s linear infinite; }
 .hud-orb .r2 { stroke-width: 2; stroke-dasharray: 90 30 12 30; opacity: 0.75;
@@ -644,3 +649,60 @@ a.pf-name:hover { text-decoration: underline; }
 .error-text { color: var(--bad); }
 .pf-caption-key { display: inline-flex; gap: 10px; margin-left: 8px; }
 .pf-caption-key span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ===== HUD en 3D (rama 3d-hud) =====
+   Profundidad solo para jerarquía y espacio: los paneles siguen planos y legibles (sin
+   vidrio translúcido sobre fondo en movimiento); flotan a distinta distancia, se mueven un
+   poco con el mouse según su profundidad, se acercan al pasar el cursor y entran desde el
+   fondo. Con «reducir movimiento» todo queda quieto. */
+@property --lift { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.hud { perspective: 1800px; perspective-origin: 50% 45%; --mx: 0; --my: 0; }
+.hud-stage { position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  mask-image: linear-gradient(to bottom, transparent 22%, #000 52%); }
+.hud-stage canvas { display: block; }
+.hud > section, .hud > header { z-index: 1; }
+.hud-panel {
+  --d: 1;
+  background: rgba(8, 24, 36, 0.82);
+  transform:
+    translate3d(calc(var(--mx) * var(--d) * -10px), calc(var(--my) * var(--d) * -6px), var(--lift))
+    rotateY(calc(var(--mx) * var(--d) * 1.4deg)) rotateX(calc(var(--my) * var(--d) * -0.9deg));
+  transition: --lift 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.4s, background 0.4s;
+  animation: hud-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hud-panel:hover { --lift: 18px; border-color: rgba(95, 212, 255, 0.38); }
+.hud-agenda { --d: 1.15; animation-delay: 0.05s; }
+.hud-commit { --d: 1.15; animation-delay: 0.12s; }
+.hud-risk { --d: 1; animation-delay: 0.19s; }
+.hud-portfolio { --d: 0.7; animation-delay: 0.26s; }
+.hud-detail { --d: 0.7; animation-delay: 0.33s; }
+.hud-center { transform: translate3d(calc(var(--mx) * 4px), calc(var(--my) * 3px), 0);
+  animation: hud-orb-in 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes hud-rise {
+  from { opacity: 0; translate: 0 18px -160px; }
+  to { opacity: 1; translate: 0 0 0; }
+}
+@keyframes hud-orb-in { from { opacity: 0; scale: 0.85; } to { opacity: 1; scale: 1; } }
+
+/* El panel de la fuente que se consulta se enciende; la línea de luz sale del orbe. */
+.hud-panel.lit { --lift: 10px; border-color: rgba(95, 212, 255, 0.55); background: rgba(12, 34, 50, 0.9); }
+.hud-panel::before { transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.hud-panel.lit::before { width: 120px; }
+.hud-beams { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.hud-beams path { fill: none; stroke: var(--hud-accent); stroke-linecap: round; }
+.hud-beams .beam { stroke-width: 1; stroke-dasharray: 2 10; opacity: 0.85;
+  animation: beam-flow 0.9s linear infinite, beam-in 0.5s ease-out both; }
+.hud-beams .beam-glow { stroke-width: 5; opacity: 0.08; animation: beam-in 0.5s ease-out both; }
+.hud-beams .beam-end { fill: var(--hud-accent); filter: drop-shadow(0 0 6px var(--hud-accent));
+  animation: beam-in 0.5s ease-out both; }
+@keyframes beam-flow { to { stroke-dashoffset: -24; } }
+@keyframes beam-in { from { opacity: 0; } }
+
+@media (max-width: 900px) {
+  .hud-panel, .hud-center { transform: none; }
+  .hud-stage { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-panel, .hud-center { transform: none; animation: none; transition: none; }
+  .hud-beams .beam { animation: none; }
+}
