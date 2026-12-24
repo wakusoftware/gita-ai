@@ -41,6 +41,9 @@ def write_json(path: Path, data: dict, key: str | None) -> None:
         payload = f.encrypt(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # El modo de os.open solo aplica al crear: un archivo que ya existía (p. ej. el cliente
+    # descargado de Google, 0644, cifrado en el lugar) conservaría sus permisos.
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(payload)
 

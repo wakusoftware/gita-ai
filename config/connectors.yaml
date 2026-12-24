@@ -12,6 +12,11 @@ connectors:
     # (Si se vuelve a usar: el servidor exige "--read-only true"; la bandera sola se ignora.)
     args: []
     auth: { type: env_token, var: MONDAY_API_TOKEN, pass_as: MONDAY_TOKEN }
+    # Sin telemetría: OpenTelemetry viene en sus dependencias (con avisos de npm audit sin
+    # arreglo publicado); apagado no exporta ni registra nada.
+    env:
+      OTEL_SDK_DISABLED: "true"
+      DO_NOT_TRACK: "1"
     policy: policies/monday.yaml
 
   calendar:
@@ -38,6 +43,7 @@ connectors:
     env:
       DO_NOT_TRACK: "1"
       PLAUD_TELEMETRY_DISABLED: "1"
+      OTEL_SDK_DISABLED: "true"
       LOG_LEVEL: warn
     # La sesión OAuth (`asistente login plaud`) vive sellada en secrets/plaud.json.
     auth: { type: server_managed_oauth, bundle: plaud.json, home_subdir: .plaud }

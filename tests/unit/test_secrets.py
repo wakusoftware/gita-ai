@@ -85,3 +85,34 @@ def test_seal_existing_plain_google_files(tmp_path):
     assert sealed.is_sealed(auth.token_file) and sealed.is_sealed(auth.client_file)
     assert auth.email() == "p@gmail.com"
     assert auth.seal_files() == []
+
+
+def test_sealing_an_existing_file_makes_it_private(tmp_path):
+    """El cliente de Google descargado queda 0644; al cifrarlo en el lugar pasa a 0600."""
+    import os
+    import stat
+
+    from cryptography.fernet import Fernet
+
+    from asistente.connectors import sealed
+
+    path = tmp_path / "personal_client.json"
+    path.write_text('{"installed": {}}')
+    os.chmod(path, 0o644)
+    sealed.write_json(path, sealed.read_json(path, None), Fernet.generate_key().decode())
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+async def test_update_run_only_accepts_known_columns(tmp_path):
+    import aiosqlite
+    import pytest
+
+    from asistente.db import SqliteDatabase
+    from asistente.jobs.store import JobStore
+
+    async with aiosqlite.connect(tmp_path / "j.db") as conn:
+        store = JobStore(SqliteDatabase(conn), "America/Caracas")
+        await store.setup()
+        with pytest.raises(ValueError):
+            await store.update_run("x", **{"estado = 'hecho', resultado": "y"})
+        await store.update_run("x", estado="terminada")  # conocida: sin error

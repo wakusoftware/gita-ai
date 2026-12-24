@@ -250,6 +250,9 @@ class JobStore:
     async def update_run(self, run_id: str, **fields) -> None:
         if not fields:
             return
+        unknown = set(fields) - RUN_COLUMNS
+        if unknown:  # los nombres de columna van al SQL: solo los conocidos
+            raise ValueError(f"Columnas no permitidas en update_run: {sorted(unknown)}")
         sets = ", ".join(f"{k} = ?" for k in fields)
         await self.db.execute(
             f"UPDATE tarea_ejecuciones SET {sets} WHERE id = ?", (*fields.values(), run_id)
@@ -265,6 +268,10 @@ class JobStore:
         await self.update_run(run["id"], estado=EN_CURSO, inicio=iso(started), vence=iso(vence))
         return vence
 
+
+RUN_COLUMNS = frozenset(
+    {"estado", "inicio", "fin", "vence", "pasos", "tokens", "resultado", "error"}
+)
 
 RUN_SELECT = (
     "SELECT e.*, t.titulo, t.instruccion, t.plazo_horas, t.recurrencia, t.hilo_origen,"
