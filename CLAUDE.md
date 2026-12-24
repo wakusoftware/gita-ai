@@ -37,6 +37,15 @@ Cada hito (y cada entrega intermedia que se pueda ver) sigue este ciclo:
 - Voz (H7, spec 8.1–8.3): el audio nunca sale de la Mac (whisper.cpp, `asistente whisper start`, puerto 8791). La respuesta hablada sale de `voice/spoken.py`: seudonimizada, sin rehidratar, sin nombres ni cifras; solo ese texto va a la síntesis (ElevenLabs u OpenAI). No mandar a la síntesis texto rehidratado.
 - Orden de hitos (spec 0.8): H3 Carbonio → H3b secretos → H3c privacidad → H4a Postgres → H4b memoria → H4c búsqueda documental → H5 Plaud → H6 supervisor multi-agente + tareas de hasta 24 h + sandbox (gestor propio, contenedores sin red, imagen de ciencia de datos/ML preinstalada) + documentos Word/PDF/Markdown/texto → H6b búsqueda web (OpenAI web_search; SearXNG opcional; consultas con datos de la conversación piden aprobación) + investigación profunda → H7 voz (Whisper local → backend → síntesis por la Realtime API con texto genérico; GPT-Live descartado por decisión del dueño, 2026-12-21) + dictado local con Whisper (whisper.cpp nativo en la Mac, el audio no sale) + HUD → H8 briefing → H9 endurecimiento.
 
+## Skills del proyecto (`.claude/skills/`)
+
+- `verify`: gates con evidencia (ruff, pytest, web, pruebas debilitadas, evals y contenedor según lo tocado), antes de decir "listo".
+- `systematic-debugging`: buscar la causa raíz antes de arreglar; dónde mirar en este repo.
+- `close-milestone`: solo lo invoca el dueño con `/close-milestone H8 entrega 1`; ciclo de hito completo, que para antes del commit.
+- `guardrails-review`: reglas no negociables (seudonimización, política, aprobaciones, secretos, configuración).
+- `add-tool`: receta para agregar una herramienta o un conector (política, fake, pruebas, inyección, eval).
+- `security-audit`: escaneo automático (pip-audit, npm audit, bandit, detect-secrets) y checklist de seguridad.
+
 ## Comandos
 
 ```sh
