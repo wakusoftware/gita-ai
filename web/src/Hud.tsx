@@ -15,6 +15,7 @@ import {
   type ToolTrace,
 } from "./api";
 import { HudBriefing } from "./HudBriefing";
+import { HudStrategy } from "./HudStrategy";
 import { PortfolioBoards, RiskList } from "./Portfolio";
 import { useVoiceCapture, type VoiceState } from "./Dictation";
 // three.js solo se descarga al entrar al HUD.
@@ -120,6 +121,7 @@ export default function Hud({
   onExit,
   onOpenChat,
   onListenBriefing,
+  onAsk,
 }: {
   status: Status | null;
   turn: HudTurn | null;
@@ -136,6 +138,7 @@ export default function Hud({
   onExit: () => void;
   onOpenChat: () => void;
   onListenBriefing: () => void;
+  onAsk: (text: string) => void;
 }) {
   const capture = useVoiceCapture(
     {
@@ -154,6 +157,7 @@ export default function Hud({
   const [expanded, setExpanded] = useState(false);
   const [brief, setBrief] = useState<BriefingData | null>(null);
   const [showBrief, setShowBrief] = useState(false);
+  const [showStrategy, setShowStrategy] = useState(false);
   const today = new Date().toLocaleDateString("en-CA"); // AAAA-MM-DD local
 
   // Pantalla de entrada (H8 entrega 3): el briefing de hoy, una vez por día al entrar.
@@ -245,12 +249,13 @@ export default function Hud({
       if (showBrief) {
         if (voice === "speaking") onStopSpeaking();
         setShowBrief(false);
-      } else if (expanded) setExpanded(false);
+      } else if (showStrategy) setShowStrategy(false);
+      else if (expanded) setExpanded(false);
       else onExit();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [voice, onExit, expanded, showBrief, onStopSpeaking]);
+  }, [voice, onExit, expanded, showBrief, showStrategy, onStopSpeaking]);
 
   // «Muéstrame los proyectos» (o el portafolio) amplía los gráficos.
   const question = turn?.question ?? "";
@@ -261,6 +266,12 @@ export default function Hud({
       )
     )
       setExpanded(true);
+    // «Muéstrame la estrategia» o «¿qué debería agendar?» abren la vista Estrategia.
+    if (
+      /\b(mu[eé]strame|muestra|abre|ver)\b[^.?!]*\bestrategia\b/i.test(question) ||
+      /\bqu[eé] (deber[ií]a|me sugieres|conviene) agendar\b/i.test(question)
+    )
+      setShowStrategy(true);
   }, [question]);
 
   // El orbe late con la voz: la tuya al escuchar, la del asistente al hablar.
@@ -370,6 +381,9 @@ export default function Hud({
               Briefing
             </button>
           )}
+          <button onClick={() => setShowStrategy((v) => !v)} title="Qué conviene hacer">
+            Estrategia
+          </button>
           <button onClick={onOpenChat}>Ver en el chat</button>
           <button onClick={onExit} title="Salir (Esc)">
             Salir
@@ -568,7 +582,17 @@ export default function Hud({
         />
       )}
 
-      {expanded && portfolio?.ok && (
+      {showStrategy && !showBrief && (
+        <HudStrategy
+          onAsk={(text) => {
+            setShowStrategy(false);
+            onAsk(text);
+          }}
+          onClose={() => setShowStrategy(false)}
+        />
+      )}
+
+      {expanded && portfolio?.ok && !showStrategy && (
         <div
           className="hud-expand"
           role="dialog"

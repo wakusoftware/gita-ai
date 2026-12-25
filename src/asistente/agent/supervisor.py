@@ -50,7 +50,13 @@ DOMAINS = (
         "la agenda combinada (todas las cuentas y Carbonio), eventos y las reuniones grabadas "
         "en Plaud con sus minutas y compromisos",
         connectors=("calendar", "plaud"),
-        names=("agenda_combinada", "reuniones", "compromisos_sin_tarea"),
+        names=(
+            "agenda_combinada",
+            "reuniones",
+            "compromisos_sin_tarea",
+            "agenda_sugerida",
+            "balance_tiempo",
+        ),
     ),
     Domain(
         "proyectos",
@@ -58,7 +64,7 @@ DOMAINS = (
         "Monday: tableros de proyectos, Asignaciones (tareas del usuario), elementos, "
         "actualizaciones y responsables",
         connectors=("monday",),
-        names=("asignaciones_pendientes",),
+        names=("asignaciones_pendientes", "radar_proyectos", "alineacion_estrategica"),
     ),
     Domain(
         "comunicaciones",

@@ -608,6 +608,16 @@ export type BriefingData = {
     sin_tarea?: BriefCommitment[];
     dudosos?: BriefCommitment[];
   };
+  estrategia?: {
+    ok: boolean;
+    detalle: string;
+    agenda?: Pick<Suggestion, "id" | "etiqueta" | "titulo" | "motivo" | "hueco" | "pedido">[];
+    agenda_total?: number;
+    radar?: Pick<Drift, "nombre" | "enlace" | "tablero" | "nivel" | "senales">[];
+    radar_total?: number;
+    huecos_estrategicos?: number;
+    criticos_sin_tiempo?: number;
+  };
 };
 export type BriefCommitment = {
   id: string;
@@ -668,3 +678,136 @@ export const restoreCommitment = (id: string) =>
 
 export const fetchPortfolio = (fresh = false) =>
   get<PortfolioData>(fresh ? "/api/portafolio?fresh=true" : "/api/portafolio");
+
+// --- Procesamiento estratégico (H10) --------------------------------------------------
+export type Link = { texto: string; enlace: string | null };
+export type Suggestion = {
+  id: string;
+  tipo: string;
+  etiqueta: string;
+  titulo: string;
+  motivo: string;
+  detalles: string[];
+  evidencia: Link[];
+  duracion: number | null;
+  hueco: { inicio: string; fin: string } | null;
+  asistentes: { nombre: string; correo: string | null }[];
+  orden_del_dia: string[];
+  puntaje: number;
+  pedido: string;
+};
+export type Drift = {
+  id: string;
+  nombre: string;
+  enlace: string | null;
+  tablero: string;
+  responsable: string | null;
+  nivel: "alto" | "medio";
+  nivel_hoy: string | null;
+  senales: { tipo: string; texto: string }[];
+  fin: string | null;
+  fin_proyectado: string | null;
+  retraso_dias: number | null;
+};
+export type AlignProject = {
+  id: string;
+  nombre: string;
+  enlace: string | null;
+  tablero: string;
+  avance: number | null;
+  nivel: string | null;
+  certeza: "alta" | "posible" | "fijada";
+};
+export type Initiative = {
+  num: string;
+  nombre: string;
+  descripcion: string;
+  ano: number | null;
+  unidad: string;
+  prioridad: string;
+  recursos: string;
+  vigente: boolean;
+  estado: "cubierta" | "posible" | "sin_proyecto";
+  proyectos: AlignProject[];
+};
+export type StrategyData = {
+  ok: boolean;
+  generado: string;
+  detalle: string;
+  agenda: Suggestion[];
+  agenda_total: number;
+  descartadas: number;
+  radar: Drift[];
+  historial_fotos: number;
+  tiempo: {
+    desde: string;
+    dias: number;
+    horas_reunion: number;
+    capacidad_horas: number;
+    fraccion_reuniones: number | null;
+    fraccion_operativo: number | null;
+    por_grupo: { grupo: string; horas: number }[];
+    por_proyecto: { nombre: string; enlace: string | null; horas: number; reuniones: number }[];
+    criticos_sin_tiempo: { nombre: string; enlace: string | null; responsable: string | null }[];
+    criticos_total: number;
+    proxima_semana: { horas_reunion: number; fraccion_reuniones: number | null; carga_alta: boolean };
+    carga_alta: boolean;
+  };
+  personas: {
+    carga: {
+      clave: string;
+      persona: string;
+      correo: string | null;
+      proyectos: { nombre: string; enlace: string | null; nivel: string | null }[];
+      en_riesgo: number;
+      atencion: number;
+      asignaciones: number;
+      vencidas: number;
+      sobrecargado: boolean;
+    }[];
+    enfriandose: {
+      clave: string;
+      persona: string;
+      correo: string | null;
+      dias: number | null;
+      motivo: string;
+      proyectos: { nombre: string; enlace: string | null; nivel: string | null }[];
+    }[];
+  };
+  alineacion: {
+    ok: boolean;
+    detalle: string;
+    documento?: string;
+    ano_vigente?: number;
+    ejes?: {
+      id: string;
+      titulo: string;
+      objetivo: string;
+      iniciativas: Initiative[];
+      proyectos: number;
+      en_riesgo: number;
+      avance_promedio: number | null;
+    }[];
+    huecos?: Pick<Initiative, "num" | "nombre" | "ano" | "unidad" | "prioridad" | "recursos">[];
+    sin_iniciativa?: { id: string; nombre: string; enlace: string | null; tablero: string; nivel: string | null }[];
+    totales?: {
+      iniciativas: number;
+      vigentes: number;
+      vigentes_cubiertas: number;
+      vigentes_sin_proyecto: number;
+      proyectos: number;
+      proyectos_sin_iniciativa: number;
+    };
+    iniciativas?: { num: string; nombre: string }[];
+  };
+};
+
+export const fetchStrategy = (fresh = false) =>
+  get<StrategyData>(fresh ? "/api/estrategia?fresh=true" : "/api/estrategia");
+export const dismissSuggestion = (id: string) =>
+  send<{ ok: boolean }>("POST", `/api/estrategia/${id}/descartar`);
+export const restoreSuggestion = (id: string) =>
+  send<{ ok: boolean }>("DELETE", `/api/estrategia/${id}/descartar`);
+// iniciativa: número, "ninguna" (no corresponde a ninguna) o null (volver al cruce).
+export const fixAlignment = (proyecto: string, iniciativa: string | null) =>
+  send<{ ok: boolean }>("POST", "/api/estrategia/alineacion", { proyecto, iniciativa });

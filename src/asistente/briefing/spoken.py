@@ -122,5 +122,20 @@ def spoken_briefing(content: dict, now: datetime) -> str:
         else:
             lines.append("Todos los compromisos de reuniones tienen tarea.")
 
+    e = content.get("estrategia") or {}
+    if e.get("ok"):
+        parts = []
+        if e.get("agenda_total"):
+            parts.append(
+                f"{count(e['agenda_total'], 'sugerencia', 'sugerencias', fem=True)} para tu agenda"
+            )
+        if e.get("radar_total"):
+            parts.append(
+                f"{count(e['radar_total'], 'proyecto que se está', 'proyectos que se están')} "
+                "desviando"
+            )
+        if parts:
+            lines.append(f"Además, tengo {_join(parts)}.")
+
     lines.append("El detalle está en pantalla.")
     return " ".join(lines)

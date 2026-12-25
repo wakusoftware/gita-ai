@@ -74,6 +74,7 @@ class BriefingService:
         reader=None,
         boards: list[Board] | None = None,
         portfolio: Portfolio | None = None,
+        strategy=None,
         model=None,
         privacy=None,
         enabled: bool = True,
@@ -88,6 +89,7 @@ class BriefingService:
         self.reader = reader
         self.assignments = next((b for b in boards or [] if b.key == "asignaciones"), None)
         self.portfolio = portfolio
+        self.strategy = strategy
         self.model = model
         self.privacy = privacy
         self.enabled = enabled
@@ -145,6 +147,9 @@ class BriefingService:
                 "proyectos": projects["resumen"],
                 "reuniones": recent,
                 "seguimiento": follow,
+                # Después de los proyectos: la foto de hoy aún no está guardada; el radar usa
+                # las anteriores y Monday (updated_at).
+                "estrategia": await self._strategy(now),
             }
             agenda.pop("_raw", None)
             content["destacado"] = await self._highlight(content)
@@ -360,6 +365,16 @@ class BriefingService:
             "dudosos": [{k: c.get(k) for k in keep} for c in rows if c["clase"] == "dudoso"][:top],
         }
 
+    async def _strategy(self, now: datetime) -> dict:
+        """Estrategia (H10): las mejores sugerencias de agenda y lo que se desvía."""
+        if self.strategy is None:
+            return {"ok": False, "detalle": "Sin procesamiento estratégico."}
+        try:
+            return self.strategy.brief(await self.strategy.view(fresh=True))
+        except Exception as exc:
+            log.warning("Briefing: no se pudo armar la estrategia: %s", exc)
+            return {"ok": False, "detalle": "No se pudieron calcular las sugerencias."}
+
     async def _projects(self, today: date) -> dict:
         if self.portfolio is None:
             return {"resumen": {"ok": False, "detalle": "Monday no está conectado."}, "foto": None}
@@ -417,6 +432,14 @@ class BriefingService:
             "proyectos_en_riesgo": (content["proyectos"] or {}).get("en_riesgo"),
             "cambios_en_proyectos": (content["proyectos"] or {}).get("cambios"),
             "reuniones_recientes": content["reuniones"],
+            "sugerencias_de_agenda": [
+                {k: s.get(k) for k in ("titulo", "motivo")}
+                for s in (content.get("estrategia") or {}).get("agenda", [])
+            ],
+            "se_estan_desviando": [
+                {"nombre": r["nombre"], "senales": [x["texto"] for x in r.get("senales", [])]}
+                for r in (content.get("estrategia") or {}).get("radar", [])[:3]
+            ],
             "compromisos_sin_tarea": {
                 "total": ((content.get("seguimiento") or {}).get("totales") or {}).get("sin_tarea"),
                 "mas_recientes": [

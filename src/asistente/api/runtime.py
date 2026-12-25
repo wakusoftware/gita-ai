@@ -13,7 +13,8 @@ from asistente.briefing.service import BriefingService
 from asistente.briefing.store import BriefingStore
 from asistente.connectors.agenda import build_agenda_tool
 from asistente.connectors.asignaciones import build_pending_tool
-from asistente.connectors.loader import ConnectorManager
+from asistente.connectors.calendar_guard import CalendarGuard
+from asistente.connectors.loader import ConnectorManager, tool_prefix
 from asistente.connectors.monday_boards import load_boards, writable_board_ids
 from asistente.connectors.policy import Level
 from asistente.connectors.registry import load_registry
@@ -52,6 +53,9 @@ from asistente.privacy.engine import PrivacyEngine, build_privacy
 from asistente.research.tools import ResearchConfig, WebQuota, build_research_tool
 from asistente.sandbox.tools import SandboxClient, build_sandbox_tool
 from asistente.settings import Settings
+from asistente.strategy.alignment import Alignment, OverrideStore
+from asistente.strategy.config import StrategyConfig
+from asistente.strategy.service import DismissStore, StrategyService, build_strategy_tools
 from asistente.voice.ack import AckClips
 from asistente.voice.dictation import Dictation
 from asistente.voice.eleven import ElevenSpeech
@@ -94,6 +98,7 @@ class Runtime:
     ack: AckClips | None = None
     briefing: BriefingService | None = None
     followup: FollowUp | None = None
+    strategy: StrategyService | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -258,6 +263,38 @@ async def start_runtime(
         if carbonio is not None:
             tools.append(build_save_tool(files, carbonio.files))
             approvals = approvals + ["files_save_generated"]
+        # Procesamiento estratégico (H10): agenda sugerida, radar, alineación, tiempo y
+        # personas, sin el modelo. Comparte el portafolio y las fotos con el briefing.
+        briefing_store = BriefingStore(storage.db)
+        await briefing_store.setup()
+        briefing_cfg = BriefingConfig.load(settings.config_dir)
+        boards = load_boards(settings.config_dir)
+        portfolio = Portfolio(pending_reader, boards, briefing_cfg) if pending_reader else None
+        strategy = None
+        if pending_reader is not None or agenda is not None:
+            overrides, dismissed = OverrideStore(storage.db), DismissStore(storage.db)
+            await overrides.setup()
+            await dismissed.setup()
+            strategy_cfg = StrategyConfig.load(settings.config_dir)
+            strategy = StrategyService(
+                strategy_cfg,
+                briefing_cfg,
+                settings.timezone,
+                settings.config_dir,
+                reader=pending_reader,
+                boards=boards,
+                portfolio=portfolio,
+                agenda_tool=agenda,
+                meetings=meetings,
+                followup=followup,
+                snapshots=briefing_store,
+                alignment=Alignment(
+                    settings.data_dir / "conocimiento", strategy_cfg, embeddings, overrides
+                ),
+                dismissed=dismissed,
+                owner_names=privacy.config.owner_names,
+            )
+            tools += build_strategy_tools(strategy)
         build = build_agent
         extra: dict = {}
         if settings.agent_mode == "supervisor":
@@ -312,10 +349,6 @@ async def start_runtime(
         )
         # Briefing diario (9.1) y portafolio de proyectos del HUD: sin el modelo, salvo el
         # párrafo «Lo más importante» (seudonimizado).
-        briefing_store = BriefingStore(storage.db)
-        await briefing_store.setup()
-        briefing_cfg = BriefingConfig.load(settings.config_dir)
-        boards = load_boards(settings.config_dir)
         briefing = BriefingService(
             briefing_store,
             briefing_cfg,
@@ -326,7 +359,8 @@ async def start_runtime(
             followup=followup,
             reader=pending_reader,
             boards=boards,
-            portfolio=Portfolio(pending_reader, boards, briefing_cfg) if pending_reader else None,
+            portfolio=portfolio,
+            strategy=strategy,
             model=main.model,
             privacy=privacy,
             enabled=settings.briefing_enabled,
@@ -363,6 +397,7 @@ async def start_runtime(
         ack=AckClips(speech, settings.data_dir / "voz") if speech else None,
         briefing=briefing,
         followup=followup,
+        strategy=strategy,
     )
     if rt.ack is not None and settings.voice_warm_ack:
         # Las frases de acuse se sintetizan una vez y quedan en disco.
@@ -405,6 +440,15 @@ def build_guard(settings: Settings, connectors: ConnectorManager) -> CompositeGu
     if carbonio is not None:
         checkers.append(carbonio)
         warners.append(carbonio)
+    # Agenda (CU-11): crear eventos solo en las cuentas marcadas `write` (la asistente).
+    creators = {n for n, lv in connectors.levels.items() if n.endswith("__create_event")}
+    labels = {
+        f"{tool_prefix(c.spec, c.account)}create_event": c.account.label
+        for c in connectors.accounts_of("calendar")
+    }
+    guard = CalendarGuard(creators, labels)
+    checkers.append(guard)
+    warners.append(guard)
     return CompositeGuard(checkers, warners)
 
 

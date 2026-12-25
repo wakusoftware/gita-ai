@@ -47,6 +47,11 @@ TOKEN_PLACEHOLDER = "__SESSION_TOKEN__"
 MAX_MESSAGE_CHARS = 8_000
 
 
+class AlignBody(BaseModel):
+    proyecto: str = Field(pattern=r"^[0-9]{1,20}$")
+    iniciativa: str | None = Field(default=None, pattern=r"^([0-9]{1,3}|ninguna)$")
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     thread_id: str | None = None
@@ -276,6 +281,45 @@ def create_app(
             raise HTTPException(400, "Identificador inválido.")
         await rt.followup.reviews.restore(cid)
         await _audit_job(rt, "compromiso_restaurado", cid)
+        return {"ok": True}
+
+    # --- procesamiento estratégico (H10) ---------------------------------------------
+
+    def _strategy(rt: Runtime):
+        if rt.strategy is None:
+            raise HTTPException(503, "El procesamiento estratégico no está disponible.")
+        return rt.strategy
+
+    @app.get("/api/estrategia", dependencies=auth)
+    async def estrategia(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:
+        """Agenda sugerida, radar, alineación, tiempo y personas (sin modelo)."""
+        return await _strategy(rt).view(fresh=fresh)
+
+    @app.post("/api/estrategia/{sid}/descartar", dependencies=auth)
+    async def estrategia_descartar(sid: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """Una sugerencia de agenda que no aplica: no se vuelve a proponer."""
+        service = _strategy(rt)
+        if not re.fullmatch(r"[0-9a-f]{16}", sid):
+            raise HTTPException(400, "Identificador inválido.")
+        await service.dismiss(sid)
+        await _audit_job(rt, "sugerencia_descartada", sid)
+        return {"ok": True}
+
+    @app.delete("/api/estrategia/{sid}/descartar", dependencies=auth)
+    async def estrategia_restaurar(sid: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        service = _strategy(rt)
+        if not re.fullmatch(r"[0-9a-f]{16}", sid):
+            raise HTTPException(400, "Identificador inválido.")
+        await service.restore(sid)
+        await _audit_job(rt, "sugerencia_restaurada", sid)
+        return {"ok": True}
+
+    @app.post("/api/estrategia/alineacion", dependencies=auth)
+    async def estrategia_alinear(body: AlignBody, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """Fija (o quita) la iniciativa del PMTI de un proyecto; «ninguna» = no apunta a ninguna."""
+        service = _strategy(rt)
+        await service.fix_alignment(body.proyecto, body.iniciativa)
+        await _audit_job(rt, "alineacion_fijada", f"{body.proyecto}->{body.iniciativa or '-'}")
         return {"ok": True}
 
     @app.get("/api/portafolio", dependencies=auth)

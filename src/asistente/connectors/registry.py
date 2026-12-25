@@ -59,6 +59,10 @@ class Account(_Strict):
     id: str
     label: str
     calendars: list[str] = ["primary"]
+    # Escritura (CU-11): solo las cuentas marcadas exponen las herramientas `write` de la
+    # política, y piden además los permisos de `write_scopes` al iniciar sesión.
+    write: bool = False
+    write_scopes: list[str] = []
 
 
 class ConnectorSpec(_Strict):

@@ -180,3 +180,98 @@ async def test_single_calendar_with_google_and_carbonio(calendar_settings):
     finally:
         await manager.aclose()
         await client.aclose()
+
+
+# --- CU-11: crear eventos solo en la cuenta asistente --------------------------------------
+
+
+def _write_policy(cfg):
+    (cfg / "policies" / "calendar.yaml").write_text(
+        (ROOT / "config" / "policies" / "calendar.yaml").read_text()
+    )
+
+
+async def test_create_event_only_exposed_for_the_write_account(calendar_settings):
+    cfg = calendar_settings.config_dir
+    accounts = [TWO_ACCOUNTS[0], {**TWO_ACCOUNTS[1], "write": True}]
+    write_registry(cfg, {"calendar": calendar_spec(accounts)})
+    _write_policy(cfg)
+    s = calendar_settings.model_copy(update={"calendar_write_enabled": True})
+    manager = ConnectorManager(s, Zone.EXTERNAL, frozenset({Level.READ, Level.WRITE}))
+    await manager.start(load_registry(cfg))
+    try:
+        names = {t.name for t in manager.tools}
+        assert "calendar_asistente__create_event" in names
+        assert "calendar_personal__create_event" not in names
+        assert not any(n.endswith(("__delete_event", "__update_event")) for n in names)
+        assert manager.write_tools() == ["calendar_asistente__create_event"]
+    finally:
+        await manager.aclose()
+
+
+async def test_create_event_hidden_without_calendar_write_enabled(calendar_settings):
+    cfg = calendar_settings.config_dir
+    write_registry(
+        cfg, {"calendar": calendar_spec([TWO_ACCOUNTS[0], {**TWO_ACCOUNTS[1], "write": True}])}
+    )
+    _write_policy(cfg)
+    manager = ConnectorManager(
+        calendar_settings, Zone.EXTERNAL, frozenset({Level.READ, Level.WRITE})
+    )
+    await manager.start(load_registry(cfg))
+    try:
+        assert not any(t.name.endswith("__create_event") for t in manager.tools)
+    finally:
+        await manager.aclose()
+
+
+async def test_calendar_guard_limits_create_event():
+    from asistente.connectors.calendar_guard import CalendarGuard
+
+    guard = CalendarGuard(
+        {"calendar_asistente__create_event"},
+        {"calendar_asistente__create_event": "Agenda de la asistente"},
+    )
+    ok = {
+        "summary": "Seguimiento",
+        "startTime": "2026-12-28T09:00:00",
+        "endTime": "2026-12-28T09:30:00",
+        "attendees": [{"email": "carlos@ejemplo.org"}],
+    }
+    assert await guard.check("calendar_asistente__create_event", ok) is None
+    assert "asistente" in await guard.check("calendar_personal__create_event", ok)
+    for extra in (
+        {"calendarId": "otra@group.calendar.google.com"},
+        {"recurrenceData": ["RRULE:FREQ=WEEKLY"]},
+        {"guestPermissions": {"guestsCanModify": True}},
+        {"attendees": [{"email": "no es un correo"}]},
+        {"summary": ""},
+    ):
+        assert await guard.check("calendar_asistente__create_event", {**ok, **extra}), extra
+    assert await guard.check("calendar_asistente__list_events", {}) is None
+    warn = guard.warnings("calendar_asistente__create_event", ok)
+    assert "Agenda de la asistente" in warn[0] and "carlos@ejemplo.org" in warn[1]
+
+
+def test_write_scopes_only_for_the_write_account(tmp_path):
+    from asistente.connectors.loader import google_auth_for
+    from asistente.connectors.registry import Account, ConnectorSpec
+
+    spec = ConnectorSpec.model_validate(
+        {
+            "name": "calendar",
+            "zone": "external",
+            "transport": "http",
+            "url": "https://x",
+            "auth": {"type": "google_oauth", "scopes": ["calendar.events.readonly"]},
+            "policy": "p.yaml",
+        }
+    )
+    s = type("S", (), {"google_token_key": None, "secrets_dir": tmp_path})()
+    reader = google_auth_for(spec, Account(id="personal", label="P"), s)
+    writer = google_auth_for(
+        spec, Account(id="asistente", label="A", write=True, write_scopes=["calendar.events"]), s
+    )
+    assert not any(sc.endswith("/calendar.events") for sc in reader.scopes)
+    assert any(sc.endswith("/calendar.events") for sc in writer.scopes)
+    assert writer.granted() == set()  # sin sesión: no hay permisos → no se expone

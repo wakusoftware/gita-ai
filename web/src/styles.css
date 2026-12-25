@@ -757,3 +757,58 @@ a.pf-name:hover { text-decoration: underline; }
 .hud-brief-cols h4 { margin: 8px 0 10px; font-size: 0.72em; font-weight: 600; letter-spacing: 0.18em;
   text-transform: uppercase; color: var(--hud-accent); }
 @media (prefers-reduced-motion: reduce) { .hud-brief { animation: none; } }
+
+/* HUD: vista Estrategia (H10) */
+.hud-strat { z-index: 6; }
+.hud-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px;
+  border-bottom: 1px solid var(--hud-line); }
+.hud-tabs button { font: inherit; font-size: 0.78em; letter-spacing: 0.14em; text-transform: uppercase;
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--hud-dim);
+  padding: 6px 10px; cursor: pointer; }
+.hud-tabs button.on, .hud-tabs button:hover { color: var(--hud-accent); border-bottom-color: var(--hud-accent); }
+.strat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
+  margin-top: 10px; }
+.strat-card { display: grid; gap: 6px; align-content: start; padding: 12px 14px;
+  border: 1px solid var(--hud-line); border-left: 2px solid var(--hud-accent);
+  background: rgba(10, 30, 45, 0.5); }
+.strat-card.k-seguimiento, .strat-card.k-coordinacion { border-left-color: var(--hud-warm); }
+.strat-card.k-foco, .strat-card.k-preparacion { border-left-color: #8fe3b0; }
+.strat-card.k-higiene { border-left-style: dashed; }
+.strat-card h4 { margin: 0; font-size: 1em; font-weight: 500; color: var(--hud-ink); }
+.strat-card p { margin: 0; font-size: 0.88em; line-height: 1.45; color: var(--hud-ink); }
+.strat-kind { font-size: 0.68em; letter-spacing: 0.16em; text-transform: uppercase; color: var(--hud-accent); }
+.strat-details { margin: 0; padding-left: 16px; font-size: 0.82em; color: var(--hud-dim); }
+.strat-meta { color: var(--hud-dim) !important; }
+.strat-meta strong { color: var(--hud-ink); font-weight: 500; }
+.strat-ev { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.8em !important; }
+.strat-ev a, .hud-strat a { color: var(--hud-accent); text-decoration: none; }
+.strat-ev a:hover, .hud-strat a:hover { text-decoration: underline; }
+.strat-actions { display: flex; gap: 8px; margin-top: 4px; }
+.strat-radar .sig { color: var(--hud-ink); }
+.strat-radar .s-retraso, .strat-radar .s-brecha { color: var(--hud-warm); }
+.strat-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px 26px; }
+.strat-axes h4 { margin: 8px 0 4px; font-size: 0.78em; font-weight: 600; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--hud-accent); }
+.strat-inits { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.strat-inits > li { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--hud-line);
+  font-size: 0.88em; }
+.strat-inits > li.st-cubierta { border-left-color: #8fe3b0; }
+.strat-inits > li.st-posible { border-left-color: var(--hud-accent); border-left-style: dashed; }
+.strat-inits > li.st-sin_proyecto { border-left-color: var(--hud-warm); }
+.strat-inits em { color: var(--hud-dim); font-style: normal; font-size: 0.86em; }
+.strat-state { font-size: 0.68em; letter-spacing: 0.14em; text-transform: uppercase; color: var(--hud-dim); }
+.st-sin_proyecto .strat-state { color: var(--hud-warm); }
+.st-cubierta .strat-state { color: #8fe3b0; }
+.strat-proj .link { background: none; border: 0; padding: 0; color: var(--hud-accent); cursor: pointer;
+  font: inherit; text-decoration: underline; }
+.strat-check { color: var(--hud-dim); cursor: pointer; }
+.strat-bars { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.strat-bars > li { display: grid; grid-template-columns: 150px 1fr 48px; gap: 8px; align-items: center;
+  font-size: 0.82em; }
+.strat-bars span { color: var(--hud-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strat-bars i { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--hud-accent);
+  min-width: 2px; }
+.strat-bars em { color: var(--hud-dim); font-style: normal; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.b-list > li.b-sug { grid-template-columns: 1fr auto; align-items: start; }
+.b-list .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }

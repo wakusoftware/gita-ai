@@ -27,7 +27,7 @@ query($board: [ID!], $cursor: String) {
     name
     items_page(limit: 500, cursor: $cursor) {
       cursor
-      items { id name url group { title } column_values { id type text } }
+      items { id name url updated_at group { title } column_values { id type text } }
     }
   }
 }
@@ -36,7 +36,7 @@ NEXT = """
 query($cursor: String!) {
   next_items_page(limit: 500, cursor: $cursor) {
     cursor
-    items { id name url group { title } column_values { id type text } }
+    items { id name url updated_at group { title } column_values { id type text } }
   }
 }
 """
@@ -135,6 +135,7 @@ def project_rows(board: Board, items: list[dict], cfg: BriefingConfig, today: da
         "real": _column(board, "avance de la fase", "avance"),
         "esperado": _column(board, "avance esperado"),
         "cronograma": _column(board, "cronograma"),
+        "objetivo": _column(board, "objetivo"),
     }
     grouping = next(
         (t.get("agrupar", "grupo") for t in cfg.tableros if t.get("key") == board.key), "grupo"
@@ -172,6 +173,8 @@ def project_rows(board: Board, items: list[dict], cfg: BriefingConfig, today: da
             else None,
             "inicio": start.isoformat() if start else None,
             "fin": end.isoformat() if end else None,
+            "actualizado": item.get("updated_at"),
+            "objetivo": v.get(col["objetivo"] or "") or None,
             "activo": _fold(phase_raw) not in closed
             and not any(_fold(phase_raw).startswith(c) for c in closed if c),
             "nivel": None,
@@ -305,6 +308,8 @@ def snapshot_of(rows_by_board: dict[str, list[dict]]) -> dict[str, dict]:
             "fase": r["fase"],
             "riesgo": r["riesgo"],
             "real": r["real"],
+            "esperado": r["esperado"],
+            "fin": r["fin"],
             "nivel": r["nivel"],
         }
         for key, rows in rows_by_board.items()

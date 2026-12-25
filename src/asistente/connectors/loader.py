@@ -19,7 +19,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 
 from asistente.connectors.auth import MissingCredential, server_env
-from asistente.connectors.google_oauth import GoogleAccountAuth, GoogleAuthError
+from asistente.connectors.google_oauth import GoogleAccountAuth, GoogleAuthError, full_scopes
 from asistente.connectors.policy import Level, Policy
 from asistente.connectors.registry import (
     Account,
@@ -93,7 +93,8 @@ def google_auth_for(spec: ConnectorSpec, account: Account, settings: Settings) -
     if not isinstance(spec.auth, GoogleOAuth):
         raise ValueError(f"El conector '{spec.name}' no usa OAuth de Google.")
     key = settings.google_token_key.get_secret_value() if settings.google_token_key else None
-    return GoogleAccountAuth(settings.secrets_dir, account.id, spec.auth.scopes, key)
+    scopes = list(spec.auth.scopes) + (list(account.write_scopes) if account.write else [])
+    return GoogleAccountAuth(settings.secrets_dir, account.id, scopes, key)
 
 
 def sealed_home_for(spec: ConnectorSpec, settings: Settings) -> SealedHome | None:
@@ -267,7 +268,12 @@ class ConnectorManager:
             ToolInfo(t.name, policy.level_for(t.name), policy.is_classified(t.name))
             for t in all_tools
         ]
-        allowed = [t for t in all_tools if policy.allowed(t.name, self._exposed)]
+        allowed = [
+            t
+            for t in all_tools
+            if policy.allowed(t.name, self._exposed)
+            and (policy.level_for(t.name) is not Level.WRITE or self._may_write(spec, account))
+        ]
         unclassified = policy.unclassified(t.name for t in all_tools)
         prefix = tool_prefix(spec, account)
         for tool in allowed:
@@ -285,6 +291,12 @@ class ConnectorManager:
             detail = f"{native.client.email}: {detail}"
         if getattr(native, "status_note", None):
             detail = f"{detail}; {native.status_note}"
+        writes_off = spec.name == "calendar" and not self._settings.calendar_write_enabled
+        if account and account.write and not writes_off and not self._may_write(spec, account):
+            detail += (
+                f"; escritura pendiente: inicia sesión de nuevo "
+                f"(asistente login calendar --account {account.id})"
+            )
         if account:
             email = (
                 google_auth_for(spec, account, self._settings).email()
@@ -293,6 +305,22 @@ class ConnectorManager:
             )
             detail = f"{account.label}{f' ({email})' if email else ''}: {detail}"
         self.status[name] = ConnectorStatus(name, "ok", detail, infos)
+
+    def _may_write(self, spec: ConnectorSpec, account: Account | None) -> bool:
+        """Con varias cuentas, solo escriben las marcadas `write` (CU-11: la asistente). En
+        Calendar, además, hace falta CALENDAR_WRITE_ENABLED."""
+        if spec.name == "calendar" and not self._settings.calendar_write_enabled:
+            return False
+        if account is None:
+            return True
+        if not account.write:
+            return False
+        if isinstance(spec.auth, GoogleOAuth) and account.write_scopes:
+            # Sin el permiso de escritura en el token, la herramienta no se expone (y el
+            # estado pide volver a iniciar sesión).
+            needed = set(full_scopes(account.write_scopes))
+            return needed <= google_auth_for(spec, account, self._settings).granted()
+        return True
 
     async def _open_session(self, name: str, conn: dict) -> list[BaseTool]:
         client = MultiServerMCPClient({name: conn})

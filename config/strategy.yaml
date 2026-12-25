@@ -1,0 +1,38 @@
+# Procesamiento estratégico (H10): agenda sugerida, radar, alineación, tiempo y personas.
+# Todo se calcula sin el modelo (reglas, cruces y embeddings locales). Ajustable sin código.
+
+horizonte_dias: 5            # días hábiles hacia adelante donde se buscan huecos
+historia_dias: 28            # agenda y minutas pasadas que se miran (contacto y balance)
+max_sugerencias: 6           # cuántas sugerencias de agenda se muestran (las mejores)
+
+personas:
+  dias_sin_contacto: 21      # dueño de un proyecto crítico sin reunión en estos días → se enfría
+  carga_alta: 4              # proyectos activos por responsable para considerarlo sobrecargado
+
+radar:
+  dias_sin_movimiento: 30    # proyecto activo sin cambios en Monday en estos días → estancado
+  min_dias_historial: 7      # separación mínima entre fotos para medir velocidad
+  retraso_alto_dias: 30      # fin proyectado después del cronograma por más de esto → alto
+  retraso_medio_dias: 10
+  brecha_crece_puntos: 5     # el desvío (esperado − real) creció al menos esto entre fotos
+
+tiempo:
+  dias: 7                    # semana que se mide hacia atrás
+  carga_alta: 0.7            # fracción de la jornada en reuniones que se considera alta
+  foco_minutos: 90           # bloque de foco que se sugiere cuando la carga es alta
+
+agenda:
+  seguimiento_minutos: 30
+  revision_minutos: 45
+  coordinacion_minutos: 30
+  preparacion_minutos: 30
+  dias_para_cierre: 14       # proyectos que cierran en estos días → revisión de cierre
+  compromisos_por_reunion: 3 # compromisos sin tarea de una misma reunión → seguimiento
+  recurrente_min_veces: 3    # recurrente sin grabación ni compromisos en tantas veces → higiene
+
+alineacion:
+  # Plan estratégico de TI de donde salen ejes e iniciativas (data/conocimiento/).
+  documento: "PMTI 2026-2029 v1.4.docx"
+  ano_vigente: 1             # año del catálogo de iniciativas que se considera en curso
+  umbral: 0.58               # parecido proyecto ↔ iniciativa para darlo por alineado (medido)
+  dudoso: 0.50               # entre dudoso y umbral: «posible», para confirmar

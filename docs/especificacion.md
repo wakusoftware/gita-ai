@@ -344,7 +344,7 @@ El dueño tiene agenda en **tres calendarios**: dos cuentas de Gmail (la persona
   - El calendario de Carbonio entra como una fuente más de `agenda_combinada` (SOAP `SearchRequest` de citas con expansión de repeticiones; todas las carpetas de calendario de la cuenta), sin herramienta propia.
   - Google no entrega `iCalUID` en `list_events`: la deduplicación usa título (normalizado), inicio y fin **convertidos a UTC**, porque Google y Carbonio escriben la misma hora con distinto formato. Las respuestas vienen paginadas (`nextPageToken`) y se recorren todas las páginas.
 - **Agenda compartida (alternativa).** Si una cuenta ya comparte su calendario con la otra, basta una sola sesión agregando ese calendario en `calendars`. No es el caso por defecto.
-- **Escritura (CU-11).** Si se habilita, la cuenta donde se crea el evento debe ser explícita: el usuario la indica o el asistente propone `personal`. La tarjeta de aprobación muestra la cuenta además de los invitados.
+- **Escritura (CU-11, decisión del dueño del 2026-12-25):** solo se crean eventos, y solo en la cuenta **asistente** (`write: true` y `write_scopes: [calendar.events]` en `config/connectors.yaml`, con `CALENDAR_WRITE_ENABLED=true`). La cuenta personal y Carbonio siguen en solo lectura; `update_event`, `respond_to_event` y `delete_event`, bloqueados. La barrera `connectors/calendar_guard.py` revisa al mostrar la tarjeta y al ejecutar: otra cuenta, otro calendario, series, adjuntos, invitados que pueden modificar o correos inválidos se rechazan. La tarjeta muestra la agenda y a quién llegará la invitación. Si el token no tiene el permiso de escritura, la herramienta no se expone y el estado pide volver a iniciar sesión.
 - **Permisos de la Fase 1 (solo lectura):** `calendar.calendarlist.readonly`, `calendar.events.readonly` y `calendar.events.freebusy`. Con estos permisos el asistente no puede modificar la agenda aunque algo falle en la política.
 - **Escritura (opcional, CU-11):** agregar el permiso `calendar.events` y pasar `create_event`, `update_event` y `respond_to_event` a nivel `write`. Google gestiona las acciones sensibles con formularios de aprobación (*elicitation*) y describe una ruta alternativa (`/mcp/v1self`) para clientes que no los soportan; verificar cómo se comporta el cliente MCP de LangChain antes de habilitarla. Crear un evento con invitados envía invitaciones a terceros: la tarjeta de aprobación debe mostrar la lista de invitados.
 - **Herramientas:** `list_calendars`, `list_events`, `get_event`, `search_events` y `suggest_time` para consultar; `create_event`, `update_event`, `delete_event` y `respond_to_event` para modificar. Ver política en 6.5.
@@ -1082,6 +1082,17 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
   - pide la clave del proveedor de voz elegido;
   - los mensajes de clave faltante remiten a `secrets import`;
   - el nombre por omisión es Tars.
+
+### H10: procesamiento estratégico (del «qué pasó» al «qué conviene hacer»)
+
+**Entrega 1** (`src/asistente/strategy/`, `config/strategy.yaml`). Todo se calcula **sin el modelo**: reglas, cruces y embeddings locales. Cada sugerencia lleva su evidencia y nada se ejecuta solo.
+- **Agenda sugerida** (`agenda.py`): seguimientos con dueños de proyectos en riesgo alto sin reunión reciente, revisiones de cierre, coordinación de dependencias de mitigación atrasadas, acuerdos sin tarea de una misma reunión, preparación, bloques de foco y recurrentes sin grabación (higiene). Puntúa, limita por tipo y propone hueco libre en la jornada desde el siguiente día hábil (la preparación, antes de la reunión). «Agendar» abre una conversación y el asistente propone `create_event` en la cuenta asistente (CU-11), con aprobación. «Descartar» se recuerda (`estrategia_descartadas`).
+- **Radar** (`trends.py`): estancados (sin cambios en Monday en 30 días), fin proyectado al ritmo medido entre fotos del briefing (no desde el inicio: el avance de Monday es el de la fase) y brecha creciente.
+- **Alineación** (`alignment.py`): ejes, líneas e iniciativas del PMTI (`data/conocimiento/`) y cruce de cada proyecto por embeddings locales, con un ajuste si comparten palabras en el nombre. Umbrales medidos con datos reales (2026-12-25): alineado ≥ 0,58, posible ≥ 0,50. Corrección manual (`alineacion_fijada`).
+- **Tiempo y personas** (`tiempo.py`, `people.py`): horas de reunión por grupo y proyecto (por el título), proyectos críticos sin tiempo, carga por responsable y contactos que se enfrían (dueños de proyectos en riesgo alto sin reuniones sobre sus proyectos).
+- **Dónde se ve:** `GET /api/estrategia`; secciones «Sugerencias para tu agenda» y «Se está desviando» en el briefing (y conteos en «Escúchalo»); vista **Estrategia** en el HUD; herramientas de solo lectura `agenda_sugerida`, `radar_proyectos`, `alineacion_estrategica` y `balance_tiempo`.
+
+**Entrega 2 (pendiente):** revisión semanal del viernes con exportación a Word.
 
 Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diario; luego la base de datos y la memoria, que necesitan las tareas largas y la búsqueda; el multi-agente cuando ya hay suficientes herramientas para justificarlo; la voz y el HUD al final porque no cambian el núcleo.
 

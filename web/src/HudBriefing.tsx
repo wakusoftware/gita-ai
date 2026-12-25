@@ -53,6 +53,15 @@ export function HudBriefing({
     { n: a.ok ? a.vencen_hoy?.length : null, label: "vencen hoy" },
     { n: p.ok ? p.en_riesgo_total : null, label: "proyectos en riesgo o atención", warn: true },
     { n: s?.ok ? s.totales?.sin_tarea : null, label: "compromisos sin tarea" },
+    {
+      n: data.estrategia?.ok ? data.estrategia.agenda_total : null,
+      label: "sugerencias de agenda",
+    },
+    {
+      n: data.estrategia?.ok ? data.estrategia.radar_total : null,
+      label: "proyectos desviándose",
+      warn: true,
+    },
   ];
 
   return (
@@ -165,6 +174,27 @@ export function HudBriefing({
             ))}
           </ul>
         </section>
+
+        {data.estrategia?.ok && (
+          <section>
+            <h4>Sugerencias y desvíos</h4>
+            <ul className="hud-list">
+              {(data.estrategia.agenda ?? []).map((x) => (
+                <li key={x.id}>
+                  <span>{x.titulo}</span>
+                  <em>{x.etiqueta}</em>
+                </li>
+              ))}
+              {(data.estrategia.radar ?? []).slice(0, 3).map((r, i) => (
+                <li key={`r${i}`} className={r.nivel === "alto" ? "warn" : ""}>
+                  <span>{r.nombre}</span>
+                  <em>{r.senales[0]?.texto}</em>
+                </li>
+              ))}
+            </ul>
+            <p className="hud-muted small">Todo, en Estrategia.</p>
+          </section>
+        )}
 
         <section>
           <h4>Sin seguimiento</h4>

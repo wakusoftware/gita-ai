@@ -114,7 +114,7 @@ export function BriefingView({
           configurada, o pulsa «Generar ahora».
         </p>
       )}
-      {data && <BriefingBody data={data} />}
+      {data && <BriefingBody data={data} onAsk={onAsk} />}
 
       <FollowUp onAsk={onAsk} />
 
@@ -134,9 +134,16 @@ export function BriefingView({
   );
 }
 
-function BriefingBody({ data }: { data: BriefingData }) {
+function BriefingBody({
+  data,
+  onAsk,
+}: {
+  data: BriefingData;
+  onAsk?: (text: string) => void;
+}) {
   const { agenda, asignaciones: a } = data.dia;
   const p = data.proyectos;
+  const st = data.estrategia;
   return (
     <>
       {data.destacado && (
@@ -298,6 +305,87 @@ function BriefingBody({ data }: { data: BriefingData }) {
           </>
         )}
       </section>
+
+      {st?.ok && (
+        <div className="briefing-grid">
+          <section>
+            <h2>
+              Sugerencias para tu agenda{" "}
+              <span className="muted small">
+                ({st.agenda?.length ?? 0} de {st.agenda_total ?? 0})
+              </span>
+            </h2>
+            {(st.agenda ?? []).length === 0 && (
+              <p className="muted">Nada que proponer hoy.</p>
+            )}
+            <ul className="b-list">
+              {(st.agenda ?? []).map((s) => (
+                <li key={s.id} className="b-sug">
+                  <span>
+                    <strong>{s.titulo}</strong>
+                    <em>
+                      {" "}
+                      · {s.etiqueta}
+                      {s.hueco ? ` · ${day(s.hueco.inicio)} ${hour(s.hueco.inicio)}` : ""}
+                    </em>
+                    <br />
+                    <span className="muted small">{s.motivo}</span>
+                  </span>
+                  {onAsk && s.hueco && (
+                    <button className="link" onClick={() => onAsk(s.pedido)}>
+                      Agendar
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">
+              Agendar abre una conversación: se crea en la agenda de la asistente
+              solo con tu aprobación. Todas las sugerencias, en el HUD → Estrategia.
+            </p>
+          </section>
+          <section>
+            <h2>
+              Se está desviando{" "}
+              <span className="muted small">
+                ({st.radar?.length ?? 0} de {st.radar_total ?? 0})
+              </span>
+            </h2>
+            {(st.radar ?? []).length === 0 && (
+              <p className="muted">Ningún proyecto se está desviando.</p>
+            )}
+            <ul className="b-list">
+              {(st.radar ?? []).map((r, i) => (
+                <li key={i} className={r.nivel === "alto" ? "warn" : ""}>
+                  <span>
+                    {r.enlace ? (
+                      <a href={r.enlace} target="_blank" rel="noreferrer">
+                        {r.nombre}
+                      </a>
+                    ) : (
+                      r.nombre
+                    )}
+                    <em>
+                      {" "}
+                      · {r.tablero} · {r.senales[0]?.texto}
+                    </em>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {(st.huecos_estrategicos || st.criticos_sin_tiempo) && (
+              <p className="muted small">
+                {st.huecos_estrategicos
+                  ? `${st.huecos_estrategicos} iniciativas vigentes del plan sin proyecto. `
+                  : ""}
+                {st.criticos_sin_tiempo
+                  ? `${st.criticos_sin_tiempo} proyectos críticos sin reuniones esta semana.`
+                  : ""}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
     </>
   );
 }

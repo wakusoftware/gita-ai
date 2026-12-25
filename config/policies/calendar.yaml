@@ -1,5 +1,9 @@
-# Google Calendar (sección 6.5). Solo lectura en la Fase 1.
+# Google Calendar (sección 6.5). Lectura en ambas cuentas.
+# CU-11 (decisión del dueño, 2026-12-25): crear eventos SOLO en la cuenta marcada `write` en
+# config/connectors.yaml (la asistente), con CALENDAR_WRITE_ENABLED=true, siempre con
+# aprobación y detrás de la barrera connectors/calendar_guard.py. Editar, responder y borrar,
+# bloqueados.
 read:    [list_calendars, list_events, get_event, search_events, suggest_time]
-write:   []    # al habilitar CU-11: [create_event, update_event, respond_to_event]
-blocked: [create_event, update_event, respond_to_event, delete_event]
+write:   [create_event]
+blocked: [update_event, respond_to_event, delete_event]
 # Lo no listado también queda bloqueado.

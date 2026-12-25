@@ -104,6 +104,15 @@ class GoogleAccountAuth:
             return None
         return sealed.read_json(self.token_file, self._key).get("email")
 
+    def granted(self) -> set[str]:
+        """Permisos que concedió el token guardado (vacío si no hay sesión)."""
+        if not self.token_file.exists():
+            return set()
+        try:
+            return set(sealed.read_json(self.token_file, self._key).get("scopes") or [])
+        except sealed.SealedFileError:
+            return set()
+
     def _save(self, creds: Credentials, email: str | None) -> None:
         data = json.loads(creds.to_json())
         data["email"] = email

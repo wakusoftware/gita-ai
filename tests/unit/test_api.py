@@ -316,3 +316,38 @@ def test_empty_model_answer_is_reported(settings):
         events = sse_events(c.post("/api/chat", json={"message": "hola"}).text)
     text = "".join(d["text"] for k, d in events if k == "token")
     assert text == EMPTY_ANSWER
+
+
+def test_strategy_endpoints(client):
+    """H10: vista sin modelo, descartar con id validado y auditado, y alineación fijada."""
+    seen: list = []
+
+    class Strategy:
+        async def view(self, fresh=False):
+            return {"ok": True, "agenda": [], "fresh": fresh}
+
+        async def dismiss(self, sid):
+            seen.append(("descartar", sid))
+
+        async def restore(self, sid):
+            seen.append(("restaurar", sid))
+
+        async def fix_alignment(self, project, initiative):
+            seen.append(("alinear", project, initiative))
+
+    client.app.state.runtime.strategy = Strategy()
+    assert client.get("/api/estrategia?fresh=true").json()["fresh"] is True
+    assert client.post("/api/estrategia/0123456789abcdef/descartar").json() == {"ok": True}
+    assert client.delete("/api/estrategia/0123456789abcdef/descartar").status_code == 200
+    assert client.post("/api/estrategia/ZZZ/descartar").status_code == 400
+    ok = client.post("/api/estrategia/alineacion", json={"proyecto": "123", "iniciativa": "17"})
+    assert ok.status_code == 200
+    bad = client.post("/api/estrategia/alineacion", json={"proyecto": "x;", "iniciativa": "17"})
+    assert bad.status_code == 422
+    assert seen == [
+        ("descartar", "0123456789abcdef"),
+        ("restaurar", "0123456789abcdef"),
+        ("alinear", "123", "17"),
+    ]
+    actions = [r["tool"] for r in client.get("/api/audit").json()]
+    assert "sugerencia_descartada" in actions and "alineacion_fijada" in actions

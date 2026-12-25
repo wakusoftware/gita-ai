@@ -55,6 +55,14 @@ class BriefingStore:
         )
         return json.loads(rows[0]["foto"]) if rows else None
 
+    async def snapshots(self, limit: int = 60) -> list[tuple[str, dict]]:
+        """Fotos de proyectos guardadas, de la más antigua a la más reciente (radar, H10)."""
+        rows = await self.db.fetchdicts(
+            "SELECT fecha, foto FROM briefings WHERE foto IS NOT NULL ORDER BY fecha DESC LIMIT ?",
+            (limit,),
+        )
+        return [(r["fecha"], json.loads(r["foto"])) for r in reversed(rows)]
+
     async def trend(self, limit: int = 30) -> list[dict]:
         """Serie diaria por tablero (avance promedio, en riesgo) para los gráficos."""
         rows = await self.db.fetchdicts(

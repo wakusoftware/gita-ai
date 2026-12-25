@@ -853,6 +853,12 @@ export default function App() {
           onExit={() => setHud(false)}
           onOpenChat={() => setHud(false)}
           onListenBriefing={() => void listenBriefing()}
+          onAsk={(text) => {
+            // «Agendar» desde Estrategia: conversación nueva en el chat, con la aprobación.
+            setHud(false);
+            newThread();
+            void send(text, false, true);
+          }}
         />
       )}
       {viewer && (

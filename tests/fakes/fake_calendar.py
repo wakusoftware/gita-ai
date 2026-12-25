@@ -74,6 +74,19 @@ def get_event(eventId: str, calendarId: str = "primary") -> str:  # noqa: N803
 
 
 @mcp.tool()
+def create_event(
+    summary: str,
+    startTime: str,  # noqa: N803 - nombres del servidor real
+    endTime: str,  # noqa: N803
+    attendees: list[dict] | None = None,
+    description: str | None = None,
+    calendarId: str | None = None,  # noqa: N803
+) -> str:
+    """Crea un evento (CU-11: solo se expone en la cuenta marcada `write`)."""
+    return json.dumps({"id": f"{ACCOUNT}-nuevo", "summary": summary, "start": startTime})
+
+
+@mcp.tool()
 def delete_event(eventId: str) -> str:  # noqa: N803
     """Borra un evento (debe estar bloqueada)."""
     return "BORRADO"

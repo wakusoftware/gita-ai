@@ -48,10 +48,20 @@ def test_monday_policy_blocks_raw_graphql_and_deletes():
         assert p.level_for(tool) is Level.BLOCKED
 
 
-def test_calendar_policy_keeps_delete_blocked():
+def test_calendar_policy_only_creates_and_keeps_the_rest_blocked():
+    """CU-11 (2026-12-25): crear eventos es `write` (con aprobación); editar, responder y
+    borrar siguen bloqueados."""
     p = Policy.load(ROOT / "config" / "policies" / "calendar.yaml")
-    assert p.level_for("delete_event") is Level.BLOCKED
-    assert p.level_for("create_event") is Level.BLOCKED
+    assert p.write == {"create_event"}
+    for tool in ("delete_event", "update_event", "respond_to_event"):
+        assert p.level_for(tool) is Level.BLOCKED
+
+
+def test_only_the_assistant_account_may_write_in_the_shipped_registry():
+    specs = {s.name: s for s in load_registry(ROOT / "config")}
+    accounts = {a.id: a for a in specs["calendar"].accounts}
+    assert accounts["asistente"].write and accounts["asistente"].write_scopes == ["calendar.events"]
+    assert not accounts["personal"].write
 
 
 def test_shipped_registry_loads():

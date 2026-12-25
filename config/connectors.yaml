@@ -30,7 +30,9 @@ connectors:
     policy: policies/calendar.yaml
     accounts:
       - { id: personal, label: "Personal", calendars: [primary] }
-      - { id: asistente, label: "Agenda gestionada por la asistente", calendars: [primary] }
+      # CU-11: solo esta cuenta crea eventos (con aprobación); pide además calendar.events.
+      - { id: asistente, label: "Agenda gestionada por la asistente", calendars: [primary],
+          write: true, write_scopes: [calendar.events] }
 
   plaud:
     enabled: true
