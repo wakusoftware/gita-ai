@@ -24,6 +24,7 @@ from asistente.strategy.people import PeopleIndex, people_view, split_names
 from asistente.strategy.signals import Inputs, events_of
 from asistente.strategy.tiempo import time_view
 from asistente.strategy.trends import radar
+from asistente.strategy.weekly import weekly_review
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +148,7 @@ class StrategyService:
         self.dismissed = dismissed
         self.owner_names = owner_names or []
         self._cache: tuple[float, dict] | None = None
+        self._inputs: Inputs | None = None  # datos de la última vista (revisión semanal)
         self._lock = asyncio.Lock()
 
     # --- lectura ---------------------------------------------------------------------
@@ -247,6 +249,7 @@ class StrategyService:
             if not fresh and now is None and self._cache and loop.time() - self._cache[0] < CACHE_S:
                 return self._cache[1]
             inputs = await self.gather(now)
+            self._inputs = inputs
             index = PeopleIndex.load(self.config_dir, inputs.usuarios, self.owner_names)
             people = people_view(inputs, index, self.cfg)
             drift = radar(inputs.proyectos, inputs.fotos, inputs.hoy, self.cfg)
@@ -292,6 +295,16 @@ class StrategyService:
             if now is None:
                 self._cache = (loop.time(), data)
             return data
+
+    async def weekly(self, fresh: bool = False, now: datetime | None = None) -> dict[str, Any]:
+        """Revisión semanal (H10 entrega 2): sobre la misma lectura que la vista."""
+        data = await self.view(fresh=fresh or self._inputs is None, now=now)
+        if self._inputs is None:
+            return {"ok": False, "detalle": "Sin datos para la revisión."}
+        review = weekly_review(self._inputs, data)
+        if data.get("detalle"):
+            review["detalle"] = " ".join(x for x in (review["detalle"], data["detalle"]) if x)
+        return review
 
     async def dismiss(self, sid: str) -> None:
         if self.dismissed is not None:

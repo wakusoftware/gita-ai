@@ -618,6 +618,7 @@ export type BriefingData = {
     huecos_estrategicos?: number;
     criticos_sin_tiempo?: number;
   };
+  semana?: WeeklyData; // solo el día de la revisión (viernes)
 };
 export type BriefCommitment = {
   id: string;
@@ -811,3 +812,44 @@ export const restoreSuggestion = (id: string) =>
 // iniciativa: número, "ninguna" (no corresponde a ninguna) o null (volver al cruce).
 export const fixAlignment = (proyecto: string, iniciativa: string | null) =>
   send<{ ok: boolean }>("POST", "/api/estrategia/alineacion", { proyecto, iniciativa });
+
+// --- Revisión semanal (H10 entrega 2) ---------------------------------------------------
+export type WeeklyRow = {
+  nombre: string;
+  enlace: string | null;
+  tablero: string;
+  motivo?: string;
+  de?: number;
+  a?: number;
+  puntos?: number;
+};
+export type WeeklyData = {
+  ok: boolean;
+  detalle: string;
+  desde?: string;
+  hasta?: string;
+  base?: string | null;
+  proyectos?: {
+    avanzaron: WeeklyRow[];
+    se_atrasaron: WeeklyRow[];
+    mejoraron: WeeklyRow[];
+    avanzaron_total: number;
+    se_atrasaron_total: number;
+    mejoraron_total: number;
+  };
+  reuniones?: {
+    eventos: number;
+    horas: number;
+    grabadas: number;
+    compromisos_nuevos: number;
+    sin_tarea: number;
+  };
+  asignaciones?: { pendientes: number; vencidas: number };
+  radar_alto?: number;
+  prioridades?: { texto: string; porque: string; enlace: string | null }[];
+  proxima_semana?: Pick<Suggestion, "id" | "etiqueta" | "titulo" | "motivo" | "hueco" | "pedido">[];
+};
+export const fetchWeekly = (fresh = false) =>
+  get<WeeklyData>(fresh ? "/api/semana?fresh=true" : "/api/semana");
+export const exportWeekly = () =>
+  send<{ id: string; nombre: string; pdf?: string }>("POST", "/api/semana/documento");

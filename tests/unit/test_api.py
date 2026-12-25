@@ -351,3 +351,27 @@ def test_strategy_endpoints(client):
     ]
     actions = [r["tool"] for r in client.get("/api/audit").json()]
     assert "sugerencia_descartada" in actions and "alineacion_fijada" in actions
+
+
+def test_weekly_review_endpoints(client):
+    """GET /api/semana y exportación a Word (sin modelo, auditada)."""
+
+    class Strategy:
+        async def weekly(self, fresh=False):
+            return {
+                "ok": True, "desde": "2026-12-21", "hasta": "2026-12-25", "base": None,
+                "detalle": "", "radar_alto": 0, "prioridades": [], "proxima_semana": [],
+                "proyectos": {"avanzaron": [], "se_atrasaron": [], "mejoraron": [],
+                              "avanzaron_total": 0, "se_atrasaron_total": 0, "mejoraron_total": 0},
+                "reuniones": {"eventos": 0, "horas": 0, "grabadas": 0, "compromisos_nuevos": 0,
+                              "sin_tarea": 0},
+                "asignaciones": {"pendientes": 0, "vencidas": 0},
+            }  # fmt: skip
+
+    client.app.state.runtime.strategy = Strategy()
+    assert client.get("/api/semana").json()["hasta"] == "2026-12-25"
+    entry = client.post("/api/semana/documento").json()
+    assert entry["nombre"] == "revision-semanal-2026-12-25.docx"
+    got = client.get(f"/api/files/{entry['id']}")
+    assert got.status_code == 200 and got.content[:2] == b"PK"
+    assert "revision_semanal_exportada" in [r["tool"] for r in client.get("/api/audit").json()]

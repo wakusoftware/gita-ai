@@ -90,6 +90,8 @@ class BriefingService:
         self.assignments = next((b for b in boards or [] if b.key == "asignaciones"), None)
         self.portfolio = portfolio
         self.strategy = strategy
+        # Día de la revisión semanal (H10 entrega 2): `semana.dia` en config/strategy.yaml.
+        self.weekly_day = int(strategy.cfg.get("semana", "dia", 4)) if strategy else 4
         self.model = model
         self.privacy = privacy
         self.enabled = enabled
@@ -151,6 +153,8 @@ class BriefingService:
                 # las anteriores y Monday (updated_at).
                 "estrategia": await self._strategy(now),
             }
+            if today.weekday() == self.weekly_day:  # viernes: revisión de la semana (H10)
+                content["semana"] = await self._weekly(now)
             agenda.pop("_raw", None)
             content["destacado"] = await self._highlight(content)
             await self.store.save(today.isoformat(), content, projects["foto"])
@@ -375,6 +379,16 @@ class BriefingService:
             log.warning("Briefing: no se pudo armar la estrategia: %s", exc)
             return {"ok": False, "detalle": "No se pudieron calcular las sugerencias."}
 
+    async def _weekly(self, now: datetime) -> dict:
+        """Revisión semanal sobre la lectura que acaba de hacer `_strategy` (sin otra vuelta)."""
+        if self.strategy is None:
+            return {"ok": False, "detalle": "Sin procesamiento estratégico."}
+        try:
+            return await self.strategy.weekly()
+        except Exception as exc:
+            log.warning("Briefing: no se pudo armar la revisión semanal: %s", exc)
+            return {"ok": False, "detalle": "No se pudo armar la revisión de la semana."}
+
     async def _projects(self, today: date) -> dict:
         if self.portfolio is None:
             return {"resumen": {"ok": False, "detalle": "Monday no está conectado."}, "foto": None}
@@ -440,6 +454,12 @@ class BriefingService:
                 {"nombre": r["nombre"], "senales": [x["texto"] for x in r.get("senales", [])]}
                 for r in (content.get("estrategia") or {}).get("radar", [])[:3]
             ],
+            "semana": {
+                k: (content.get("semana") or {}).get("proyectos", {}).get(k)
+                for k in ("avanzaron_total", "se_atrasaron_total")
+            }
+            if (content.get("semana") or {}).get("ok")
+            else None,
             "compromisos_sin_tarea": {
                 "total": ((content.get("seguimiento") or {}).get("totales") or {}).get("sin_tarea"),
                 "mas_recientes": [

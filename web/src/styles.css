@@ -812,3 +812,16 @@ a.pf-name:hover { text-decoration: underline; }
   font-variant-numeric: tabular-nums; }
 .b-list > li.b-sug { grid-template-columns: 1fr auto; align-items: start; }
 .b-list .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+
+/* Revisión semanal (H10 entrega 2), chat y HUD */
+.wk-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wk-head button:not(.hud-mini) { font: inherit; font-size: 0.88em; }
+.wk-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.wk-stats > div { display: grid; gap: 2px; min-width: 110px; padding: 8px 12px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.3)); border-radius: 8px; }
+.wk-stats strong { font-size: 1.4em; font-weight: 500; font-variant-numeric: tabular-nums; }
+.wk-stats > div.warn strong { color: var(--warn); }
+.wk-stats span { font-size: 0.78em; opacity: 0.75; }
+.wk-prio { margin: 6px 0 12px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.45; }
+.wk-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px 26px; }
+.hud-strat .wk-prio a { color: var(--hud-accent); }

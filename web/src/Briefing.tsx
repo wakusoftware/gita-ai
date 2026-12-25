@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { FollowUp } from "./FollowUp";
 import { PortfolioBoards, RiskList } from "./Portfolio";
+import { WeeklyReview } from "./Weekly";
 
 const hour = (iso: string) =>
   iso && iso.includes("T")
@@ -150,6 +151,13 @@ function BriefingBody({
         <section className="briefing-top">
           <h2>Lo más importante</h2>
           <p>{data.destacado}</p>
+        </section>
+      )}
+
+      {data.semana && (
+        <section className="briefing-week">
+          <h2>Revisión de la semana</h2>
+          <WeeklyReview data={data.semana} onAsk={onAsk} />
         </section>
       )}
 

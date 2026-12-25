@@ -167,9 +167,7 @@ def test_people_index_and_cooling_contacts():
     assert cooling["Carlos Rivas"]["correo"] == "carlos@ejemplo.org"
     load = {r["persona"]: r for r in view["carga"]}
     assert "ED2" not in load and "Marta Salas" not in load
-    assert (
-        load["Carlos Rivas"]["vencidas"] == 1 and len(load["Carlos Rivas"]["proyectos"]) == 2
-    )
+    assert load["Carlos Rivas"]["vencidas"] == 1 and len(load["Carlos Rivas"]["proyectos"]) == 2
 
 
 def test_time_balance_by_project_and_critical_without_time():
@@ -305,3 +303,71 @@ def test_recurring_meeting_without_records_is_flagged_for_hygiene():
                   jornada=JORNADA, tz=TZ)  # fmt: skip
     assert [s["tipo"] for s in out] == ["higiene"]
     assert out[0]["hueco"] is None  # no se agenda: se sugiere revisarla
+
+
+def test_weekly_review_compares_with_last_week_and_exports_to_word():
+    from asistente.documents.docx_render import render_docx
+    from asistente.documents.style import Style
+    from asistente.strategy.weekly import as_document, weekly_review
+    from tests.conftest import ROOT
+
+    friday = datetime(2026, 12, 25, 16, 0, tzinfo=TZ)
+    inputs = Inputs(
+        hoy=friday.date(),
+        ahora=friday,
+        proyectos=[
+            project("1", "Portal", real=60.0, esperado=60.0),
+            project("2", "Core", real=40.0, esperado=75.0, nivel="alto"),
+            project("3", "Cerrado", real=100.0, activo=False),
+        ],
+        fotos=[
+            (
+                "2026-12-18",
+                {
+                    "1": {"real": 50.0, "esperado": 55.0, "nivel": None},
+                    "2": {"real": 40.0, "esperado": 65.0, "nivel": "medio"},
+                },
+            ),
+            ("2026-12-23", {"1": {"real": 58.0, "esperado": 58.0, "nivel": None}}),
+        ],  # fmt: skip
+        pasado=[ev("Comité", -1, 9, 90), ev("Semana pasada", -7, 9, 60)],
+        minutas=[
+            Minute(
+                "p1",
+                "Comité",
+                "2026-12-24T09:00:00-04:00",
+                compromisos=[{"texto": "a"}, {"texto": "b"}],
+            )
+        ],  # fmt: skip
+        seguimiento={
+            "compromisos": [
+                {"clase": "sin_tarea", "reunion_fecha": "2026-12-24"},
+                {"clase": "sin_tarea", "reunion_fecha": "2026-12-10"},
+            ]
+        },  # fmt: skip
+        asignaciones=[{"nombre": "x", "vencida": True}, {"nombre": "y", "vencida": False}],
+    )
+    view = {
+        "radar": [{"nombre": "Core", "nivel": "alto", "enlace": None,
+                   "senales": [{"texto": "Sin cambios en 40 días"}]}],
+        "alineacion": {"huecos": [{"num": "7", "nombre": "Laboratorio de IA", "ano": 1}]},
+        "agenda": [{"id": "a", "titulo": "Seguimiento con Carlos", "motivo": "riesgo"}],
+    }  # fmt: skip
+    r = weekly_review(inputs, view)
+    assert r["base"] == "2026-12-18"  # la última foto antes del lunes 21
+    assert [x["nombre"] for x in r["proyectos"]["avanzaron"]] == ["Portal"]
+    late = r["proyectos"]["se_atrasaron"]
+    assert late[0]["nombre"] == "Core" and "atención a en riesgo" in late[0]["motivo"]
+    assert r["reuniones"] == {
+        "eventos": 1, "horas": 1.5, "grabadas": 1, "compromisos_nuevos": 2, "sin_tarea": 1,
+    }  # fmt: skip
+    assert r["asignaciones"] == {"pendientes": 2, "vencidas": 1}
+    assert [p["texto"] for p in r["prioridades"]] == [
+        "Destrabar «Core»",
+        "Decidir quién lleva la iniciativa #7 «Laboratorio de IA» del plan",
+        "Seguimiento con Carlos",
+    ]
+    doc = as_document(r)
+    assert doc.formato == "docx" and doc.nombre_archivo == "revision-semanal-2026-12-25"
+    data = render_docx(doc, Style.load(ROOT / "config"), {}, friday.date(), "Marta Salas")
+    assert data[:2] == b"PK"  # un .docx válido (zip)

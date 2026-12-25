@@ -17,6 +17,7 @@ class StrategyConfig:
     tiempo: dict[str, Any] = field(default_factory=dict)
     agenda: dict[str, Any] = field(default_factory=dict)
     alineacion: dict[str, Any] = field(default_factory=dict)
+    semana: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, config_dir: Path) -> "StrategyConfig":

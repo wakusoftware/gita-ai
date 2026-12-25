@@ -1092,7 +1092,7 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 - **Tiempo y personas** (`tiempo.py`, `people.py`): horas de reunión por grupo y proyecto (por el título), proyectos críticos sin tiempo, carga por responsable y contactos que se enfrían (dueños de proyectos en riesgo alto sin reuniones sobre sus proyectos).
 - **Dónde se ve:** `GET /api/estrategia`; secciones «Sugerencias para tu agenda» y «Se está desviando» en el briefing (y conteos en «Escúchalo»); vista **Estrategia** en el HUD; herramientas de solo lectura `agenda_sugerida`, `radar_proyectos`, `alineacion_estrategica` y `balance_tiempo`.
 
-**Entrega 2 (pendiente):** revisión semanal del viernes con exportación a Word.
+**Entrega 2 (revisión semanal):** `strategy/weekly.py`, sección `semana` de `config/strategy.yaml`. El briefing del viernes (configurable) trae la sección «Revisión de la semana»: proyectos que avanzaron o se atrasaron (brecha o nivel) contra la última foto antes del lunes, reuniones y acuerdos de la semana, asignaciones vencidas, tres prioridades propuestas (desvíos altos, la primera iniciativa vigente sin proyecto y la agenda sugerida) y la agenda sugerida. Sin modelo; solo los dos conteos entran a «Lo más importante». `GET /api/semana`, pestaña «Semana» en Estrategia del HUD, y «Exportar a Word» (`POST /api/semana/documento`, auditado), que arma el documento sin modelo con la plantilla de 7.10.
 
 Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diario; luego la base de datos y la memoria, que necesitan las tareas largas y la búsqueda; el multi-agente cuando ya hay suficientes herramientas para justificarlo; la voz y el HUD al final porque no cambian el núcleo.
 

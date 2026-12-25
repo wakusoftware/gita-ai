@@ -36,3 +36,6 @@ alineacion:
   ano_vigente: 1             # año del catálogo de iniciativas que se considera en curso
   umbral: 0.58               # parecido proyecto ↔ iniciativa para darlo por alineado (medido)
   dudoso: 0.50               # entre dudoso y umbral: «posible», para confirmar
+
+semana:
+  dia: 4                     # revisión semanal en el briefing de este día (0 = lunes, 4 = viernes)

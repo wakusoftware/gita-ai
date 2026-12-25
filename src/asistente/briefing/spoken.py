@@ -137,5 +137,14 @@ def spoken_briefing(content: dict, now: datetime) -> str:
         if parts:
             lines.append(f"Además, tengo {_join(parts)}.")
 
+    w = content.get("semana") or {}
+    if w.get("ok"):
+        p = w.get("proyectos") or {}
+        up, down = p.get("avanzaron_total") or 0, p.get("se_atrasaron_total") or 0
+        lines.append(
+            f"Es día de revisión semanal: {count(up, 'proyecto avanzó', 'proyectos avanzaron')} "
+            f"y {count(down, 'se atrasó', 'se atrasaron', pron=True)}."
+        )
+
     lines.append("El detalle está en pantalla.")
     return " ".join(lines)

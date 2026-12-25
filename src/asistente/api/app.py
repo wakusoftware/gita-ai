@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
@@ -29,11 +30,14 @@ from asistente.audit.store import AuditRow, args_summary
 from asistente.audit.store import now as audit_now
 from asistente.briefing.spoken import MAX_CHARS as SPOKEN_MAX
 from asistente.briefing.spoken import spoken_briefing
+from asistente.documents.docx_render import render_docx
+from asistente.documents.style import Style
 from asistente.jobs.runner import JobRunner
 from asistente.jobs.store import CANCELADA, FALLIDA
 from asistente.jobs.store import parse as parse_iso
 from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
+from asistente.strategy.weekly import as_document
 from asistente.voice.dictation import DictationError
 from asistente.voice.speech import RATE, SpeechError
 from asistente.voice.spoken import APPROVAL, ERROR, FALLBACK, sanitize, spoken_summary
@@ -321,6 +325,39 @@ def create_app(
         await service.fix_alignment(body.proyecto, body.iniciativa)
         await _audit_job(rt, "alineacion_fijada", f"{body.proyecto}->{body.iniciativa or '-'}")
         return {"ok": True}
+
+    @app.get("/api/semana", dependencies=auth)
+    async def semana(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:
+        """Revisión semanal (H10 entrega 2), sin modelo."""
+        return await _strategy(rt).weekly(fresh=fresh)
+
+    @app.post("/api/semana/documento", dependencies=auth)
+    async def semana_documento(rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """La revisión semanal en Word (sin modelo), con PDF para el visor si hay sandbox."""
+        if rt.files is None:
+            raise HTTPException(503, "Los documentos no están disponibles.")
+        review = await _strategy(rt).weekly()
+        if not review.get("ok"):
+            raise HTTPException(503, review.get("detalle") or "Sin revisión semanal.")
+        doc = as_document(review)
+        owner = (rt.privacy.config.owner_names or [""])[0]
+        today = datetime.now(ZoneInfo(rt.settings.timezone)).date()
+        source = await asyncio.to_thread(
+            render_docx, doc, Style.load(rt.settings.config_dir), {}, today, owner
+        )
+        stem = doc.nombre_archivo or "revision-semanal"
+        meta = rt.files.save(f"{stem}.docx", source, "documento", None, serie=stem)
+        entry = {**meta.public(), "tipo": "documento"}
+        if rt.sandbox is not None:
+            try:
+                converted = await rt.sandbox.convert(f"{stem}.docx", source, ["pdf"])
+                pdf = converted.get(f"{stem}.pdf")
+                if pdf:
+                    entry["pdf"] = rt.files.save(f"{stem}.pdf", pdf, "pdf_visor", None).id
+            except Exception as exc:  # sin vista previa, el Word igual se entrega
+                log.warning("Revisión semanal: sin PDF para el visor: %s", exc)
+        await _audit_job(rt, "revision_semanal_exportada", meta.nombre)
+        return entry
 
     @app.get("/api/portafolio", dependencies=auth)
     async def portafolio(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:

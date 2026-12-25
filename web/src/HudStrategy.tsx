@@ -6,18 +6,22 @@ import { useEffect, useState } from "react";
 import {
   dismissSuggestion,
   fetchStrategy,
+  fetchWeekly,
   fixAlignment,
   type Initiative,
   type StrategyData,
   type Suggestion,
+  type WeeklyData,
 } from "./api";
+import { WeeklyReview } from "./Weekly";
 
-type Layer = "agenda" | "radar" | "alineacion" | "tiempo";
+type Layer = "agenda" | "radar" | "alineacion" | "tiempo" | "semana";
 const LAYERS: { id: Layer; label: string }[] = [
   { id: "agenda", label: "Agenda sugerida" },
   { id: "radar", label: "Radar" },
   { id: "alineacion", label: "Alineación" },
   { id: "tiempo", label: "Tiempo y personas" },
+  { id: "semana", label: "Semana" },
 ];
 
 const slot = (s: Suggestion["hueco"]) => {
@@ -41,6 +45,13 @@ export function HudStrategy({
   const [error, setError] = useState<string | null>(null);
   const [layer, setLayer] = useState<Layer>("agenda");
   const [loading, setLoading] = useState(false);
+  const [week, setWeek] = useState<WeeklyData | null>(null);
+  useEffect(() => {
+    if (layer === "semana" && !week)
+      fetchWeekly()
+        .then(setWeek)
+        .catch((e) => setWeek({ ok: false, detalle: String(e?.message ?? e) }));
+  }, [layer, week]);
 
   const load = (fresh = false) => {
     setLoading(true);
@@ -96,6 +107,12 @@ export function HudStrategy({
       {data && layer === "radar" && <RadarLayer data={data} />}
       {data && layer === "alineacion" && <AlignLayer data={data} onFixed={() => load(true)} />}
       {data && layer === "tiempo" && <TimeLayer data={data} />}
+      {layer === "semana" &&
+        (week ? (
+          <WeeklyReview data={week} onAsk={onAsk} theme="hud" />
+        ) : (
+          <p className="hud-muted">Armando la revisión de la semana…</p>
+        ))}
     </div>
   );
 }
@@ -106,7 +123,9 @@ function Count({ layer, data }: { layer: Layer; data: StrategyData }) {
       ? data.agenda.length
       : layer === "radar"
         ? data.radar.length
-        : layer === "alineacion"
+        : layer === "semana"
+          ? null
+          : layer === "alineacion"
           ? (data.alineacion.totales?.vigentes_sin_proyecto ?? null)
           : data.tiempo.criticos_sin_tiempo.length;
   return n ? <span className="hud-count"> · {n}</span> : null;
