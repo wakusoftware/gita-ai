@@ -1107,6 +1107,11 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 | H8 | Briefing y cruce de compromisos | CU-07 y CU-08; briefing programado como pantalla de inicio del HUD |
 | H9 | Endurecimiento | Evaluaciones de la sección 14; imagen reducida y revisada; instalación desde cero con Docker |
 
+**H9, entrega 1 (imagen y contenedor):**
+- **Imagen:** de 2,05 GB a 1,25 GB. Se construye en etapas; la final lleva solo el entorno de Python ya instalado, `node` (sin `npm` ni `npx`), los servidores MCP sin mapas de fuente ni tipos, y la interfaz. `uv` y su caché quedan fuera. Incluye `HEALTHCHECK` contra `/api/health`.
+- **Contenedores:** `cap_drop: [ALL]` y `no-new-privileges` en el asistente, el gestor del sandbox y la base. Probado: conectores, sandbox sin red y sin claves en el entorno, y `docker inspect` sin secretos.
+- **No aplicado:** la raíz de solo lectura (`read_only`). Compose no la admite con secretos que llegan por variable de entorno, y los secretos en archivo dejarían claves en disco (11.1).
+
 Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diario; luego la base de datos y la memoria, que necesitan las tareas largas y la búsqueda; el multi-agente cuando ya hay suficientes herramientas para justificarlo; la voz y el HUD al final porque no cambian el núcleo.
 
 ---

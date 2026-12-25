@@ -31,6 +31,11 @@ services:
       - ./secrets:/app/secrets       # lectura y escritura: el inicio de sesión de Google guarda tokens
       - ./config:/app/config:ro
     restart: unless-stopped
+    # Endurecimiento (H9): sin capacidades de Linux y sin escalar privilegios. La raíz de
+    # solo lectura no es compatible con los secretos que llegan del Llavero por variable de
+    # entorno (compose solo la admite con secretos en archivo, que dejarían claves en disco).
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # Secretos (11.1): llegan como archivos en /run/secrets, no como variables de entorno.
     # Arrancar con `uv run asistente up`, que los lee del Llavero de macOS.
     secrets:
@@ -61,6 +66,10 @@ services:
     depends_on:
       sandbox-image: { condition: service_completed_successfully, required: false }
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true   # la comprobación de la imagen es la del asistente
     secrets:
       - { source: sandbox_api_key, mode: 0400 }
 
@@ -96,6 +105,7 @@ services:
       - pgdata:/var/lib/postgresql/data
     secrets:
       - { source: postgres_password, uid: "999", mode: 0400 }   # usuario postgres
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U asistente -d asistente"]
       interval: 5s

@@ -37,8 +37,8 @@ def _check_python() -> Check:
 
 
 def _check_node() -> Check:
-    node = shutil.which("node")
-    if not node or not shutil.which("npx"):
+    node = shutil.which("node")  # los servidores MCP corren con node desde mcp/node_modules
+    if not node:
         return Check("Node.js", False, "no encontrado — instala Node 20+ (brew install node)")
     out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
     match = re.match(r"v(\d+)", out)
