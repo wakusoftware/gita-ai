@@ -67,6 +67,7 @@ def test_a_broken_calendar_does_not_break_the_hud():
     data = asyncio.run(hud.snapshot())
     assert data["agenda"]["ok"] is False and data["agenda"]["eventos"] == []
     assert data["compromisos"]["ok"] is False
+    assert "memoria" in data["compromisos"]["detalle"]  # no culpa a Plaud
 
 
 def test_commitments_panel_shows_only_gaps_when_crossed():

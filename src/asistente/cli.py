@@ -544,17 +544,68 @@ def _qwen_stop(settings: Settings, only: str | None = None) -> None:
             typer.echo(f" ✓ {name} detenido")
 
 
+def _start_all(settings: Settings, build: bool) -> int:
+    """Modelos locales, Docker y contenedores, hasta que la interfaz esté lista."""
+    from asistente import desktop, keychain
+
+    keychain.ensure_generated()
+    # Antes que Docker: al abrirse, revive el contenedor, que busca los modelos al iniciar.
+    _qwen_start(settings)
+    _whisper_start(settings)
+    try:
+        desktop.ensure_docker(typer.echo)
+    except desktop.DesktopError as exc:
+        typer.echo(f" ✗ {exc}")
+        return 1
+    typer.echo("Arrancando los contenedores…")
+    code = keychain.compose(["up", "-d", *(["--build"] if build else [])])
+    if code:
+        return code
+    url = f"http://127.0.0.1:{settings.app_port}"
+    if not desktop.settle(url, lambda: keychain.compose(["restart", "asistente"]), typer.echo):
+        typer.echo(f" ✗ El asistente no terminó de arrancar en {url}.")
+        return 1
+    return 0
+
+
 @app.command()
 def up() -> None:
     """Arranca los modelos locales (privacidad, embeddings) y el contenedor."""
-    from asistente import keychain
+    _require_keychain()
+    raise typer.Exit(_start_all(Settings(), build=True))
+
+
+@app.command()
+def launch() -> None:
+    """Arranca lo que falte, sin reconstruir la imagen, y abre la interfaz (app del Dock)."""
+    from asistente import desktop
 
     _require_keychain()
     settings = Settings()
-    keychain.ensure_generated()
-    _qwen_start(settings)
-    _whisper_start(settings)
-    raise typer.Exit(keychain.compose(["up", "-d", "--build"]))
+    code = _start_all(settings, build=False)
+    if code:
+        raise typer.Exit(code)
+    desktop.open_ui(f"http://127.0.0.1:{settings.app_port}")
+    typer.echo(" ✓ Listo")
+
+
+@app.command("install-app")
+def install_app(
+    dock: bool = typer.Option(False, "--dock", help="Además, la fija en el Dock (lo reinicia)"),
+) -> None:
+    """Crea la app de macOS que arranca el asistente, en ~/Applications."""
+    from asistente import desktop
+
+    _require_keychain()
+    try:
+        path = desktop.install(Settings().assistant_name, Path.cwd())
+        typer.echo(f" ✓ {path}")
+        if dock:
+            added = desktop.add_to_dock(path)
+            typer.echo(" ✓ Fijada en el Dock" if added else " ✓ Ya estaba en el Dock")
+    except desktop.DesktopError as exc:
+        typer.echo(f" ✗ {exc}")
+        raise typer.Exit(1) from exc
 
 
 @app.command()

@@ -103,7 +103,7 @@ def create_app(
     settings = settings or get_settings()
     factory = runtime_factory or start_runtime
     session_token = secrets.token_urlsafe(32)
-    boot = {"listo": False, "paso": "Iniciando", "error": None}
+    boot = {"listo": False, "paso": "Iniciando", "error": None, "memoria": None}
 
     def progress(text: str) -> None:
         boot["paso"] = text
@@ -132,7 +132,9 @@ def create_app(
             app.state.jobs.start()
         if rt.briefing is not None:
             rt.briefing.start()  # briefing diario a BRIEFING_TIME (9.1)
-        boot.update(listo=True, paso="Listo")
+        # Los embeddings se comprueban una sola vez: si no estaban, `asistente launch` reinicia.
+        memory = (getattr(rt, "memory_status", None) or {}).get("ok")
+        boot.update(listo=True, paso="Listo", memoria=memory)
 
     async def close_runtime(app: FastAPI) -> None:
         if app.state.jobs is not None:

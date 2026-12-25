@@ -61,6 +61,19 @@ Abre http://127.0.0.1:8787.
 - Plaud: `uv run asistente login plaud`, en tu Terminal.
 - Carbonio: si usas VPN, ver «Carbonio y VPN».
 
+**App en el Dock** (opcional):
+
+```sh
+uv run asistente install-app --dock   # crea ~/Applications/Tars.app y la fija en el Dock
+```
+
+- Al abrirla arranca lo que falte (Docker Desktop, modelos locales y contenedores) y abre la interfaz en una ventana propia de Chrome. Si algo falla, muestra el registro (`data/launcher.log`).
+- La primera vez macOS pide permiso para la carpeta Documentos: acéptalo.
+- No reconstruye la imagen: después de cambiar código, usa `uv run asistente up`.
+- Cerrar la ventana no detiene el sistema; para eso, `uv run asistente down`.
+- Si mueves la carpeta del proyecto, vuelve a ejecutar `install-app`.
+- El icono sale de `assets/tars.svg`.
+
 **Día a día:**
 - `uv run asistente up` y `uv run asistente down`.
 - `uv run asistente compose logs -f asistente` para ver los registros.

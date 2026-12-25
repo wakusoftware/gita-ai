@@ -106,8 +106,9 @@ class HudPanels:
                     ],
                 }
             # Sin Monday: los compromisos abiertos de siempre, sin cruzar.
-        if self.meetings is None:
-            return {"ok": False, "detalle": "Plaud no está conectado.", "items": []}
+        if self.meetings is None:  # las minutas se guardan con la memoria (embeddings)
+            detail = "Minutas no disponibles: la memoria local no arrancó."
+            return {"ok": False, "detalle": detail, "items": []}
         since = (datetime.now(self.tz) - timedelta(days=COMMITMENT_DAYS)).astimezone()
         try:
             meetings = await self.meetings.between(desde=since.isoformat())

@@ -1,0 +1,40 @@
+<!-- Icono de la app: el orbe del HUD (vidrio oscuro, borde luminoso, luz interior) sobre el
+     fondo del HUD. Rejilla de iconos de macOS: placa de 824 px centrada en 1024. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12283a"/><stop offset="1" stop-color="#040a12"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fd4ff" stop-opacity=".45"/>
+      <stop offset=".5" stop-color="#5fd4ff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#5fd4ff" stop-opacity=".16"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset=".55" stop-color="#5fd4ff" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#5fd4ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glass">
+      <stop offset="0" stop-color="#06141f"/><stop offset=".6" stop-color="#08202f"/>
+      <stop offset=".84" stop-color="#1d6f90"/><stop offset=".96" stop-color="#5fd4ff"/>
+      <stop offset="1" stop-color="#d8f5ff"/>
+    </radialGradient>
+    <radialGradient id="heart">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".2" stop-color="#c4efff"/>
+      <stop offset=".48" stop-color="#5fd4ff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#5fd4ff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#plate)"/>
+  <g clip-path="url(#clip)">
+    <circle cx="512" cy="512" r="400" fill="url(#halo)"/>
+    <g fill="none" stroke="#5fd4ff" stroke-width="12" stroke-linecap="round" opacity=".75">
+      <path d="M 512 182 A 330 330 0 0 1 842 512"/>
+      <path d="M 512 842 A 330 330 0 0 1 182 512"/>
+    </g>
+  </g>
+  <circle cx="512" cy="512" r="248" fill="url(#glass)"/>
+  <circle cx="512" cy="512" r="178" fill="url(#heart)"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="url(#edge)" stroke-width="6"/>
+</svg>
