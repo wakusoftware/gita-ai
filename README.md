@@ -2,74 +2,76 @@
 
 Asistente ejecutivo de IA para uso de la Vicepresidencia de Tecnología (BCV-GITA). La especificación completa está en [`docs/especificacion.md`](docs/especificacion.md).
 
-> Estado: H0–H5 cerrados; **H6** en curso: entrega 1 (sandbox y gráficos) cerrada; entregas 1 y 2 (sandbox, gráficos y documentos) cerradas; entrega 3 (tareas en segundo plano de hasta 24 h) en revisión. Sigue el supervisor multi-agente.
+> Estado: H0–H8 cerrados; **H9** (endurecimiento) en curso: imagen reducida y endurecida, y evaluaciones de la sección 14, cerradas; instalación desde cero en revisión.
 
-## Requisitos
+## Cómo está armado
 
-- macOS, Linux o Windows
-- [uv](https://docs.astral.sh/uv/) (instala también Python 3.12)
-- Node.js 20 o superior (los servidores MCP de Monday y Plaud corren con `npx`)
+- **Contenedores** (`compose.yaml`): el asistente (API e interfaz en `127.0.0.1:8787`), Postgres con pgvector, el gestor del sandbox y, opcional, SearXNG.
+- **Modelos locales nativos en la Mac**, que `asistente up` arranca:
+  - Qwen, que detecta los datos a ocultar (puerto 8790);
+  - los embeddings (puerto 8792);
+  - Whisper, para el dictado y la voz (puerto 8791).
+- **Secretos:** en el Llavero de macOS. Llegan al contenedor como *Docker secrets*, nunca en `.env` ni en variables de entorno.
 
-En macOS:
+## Instalación desde cero (macOS)
 
-```sh
-brew install uv node llama.cpp whisper.cpp
-uv python install 3.12
-```
-
-## Instalación
+**1. Requisitos** (una vez):
 
 ```sh
-uv sync
-npm --prefix mcp ci --ignore-scripts   # servidores MCP con versiones fijadas
-npm --prefix web ci && npm --prefix web run build
-cp .env.example .env                   # completar claves y modelos
-uv run asistente doctor
-uv run asistente tools                 # herramientas reales por conector y su nivel
-uv run asistente run                   # http://127.0.0.1:8787
+brew install uv llama.cpp whisper.cpp
+# y Docker Desktop (con al menos 8 GB de memoria asignada)
 ```
 
-`asistente doctor` indica qué falta. Con `--llm` envía además un mensaje de prueba al modelo principal y al rápido:
+No hace falta Node ni Python en la Mac para correrlo: van dentro de la imagen.
+
+**2. Configuración:**
 
 ```sh
-uv run asistente doctor --llm
+git clone <repo> gita-ai && cd gita-ai
+cp .env.example .env
 ```
 
-Para cambiar de proveedor basta con editar `LLM_PROVIDER` (`anthropic`, `openai` u `openai_compatible`), los nombres de modelo y la clave en `.env`.
-
-## Secretos (Llavero de macOS)
-
-Ningún secreto vive en `.env`: están en el Llavero de macOS (servicio `gita-ai`) y llegan al contenedor como *Docker secrets* (`/run/secrets`), no como variables de entorno.
+En `.env`:
+- Revisa los modelos y la zona horaria.
+- Escribe temporalmente las claves: `OPENAI_API_KEY`, `MONDAY_API_TOKEN`, `CARBONIO_USER_NAME`, `CARBONIO_PASSWORD` y, para la voz, `ELEVEN_API_KEY`.
+- Pásalas al Llavero; el comando las borra de `.env`:
 
 ```sh
-# Una vez (o cada vez que cambie un secreto): ponlo en .env y ejecuta
-uv run asistente secrets import      # lo guarda en el Llavero, lo verifica y lo borra de .env
-uv run asistente secrets seal-google # cifra en disco los clientes y tokens de Google
-uv run asistente secrets status      # qué secretos hay (sin mostrarlos)
-
-uv run asistente up                  # arranca el contenedor con los secretos del Llavero
-uv run asistente down
-uv run asistente compose logs -f     # cualquier `docker compose …` con los secretos
+uv run asistente secrets import
+uv run asistente secrets status    # qué hay, sin mostrar valores
 ```
 
-Los comandos locales (`uv run asistente doctor`, `tools`) leen el Llavero directamente. Revocación: `docs/revocacion.md`.
+En `config/`:
+- `privacy.yaml`: tu identidad y las organizaciones que deben ocultarse.
+- `monday_boards.yaml`: los tableros.
+- `connectors.yaml`: las cuentas de Google.
 
-## Docker (forma recomendada de ejecutarlo)
-
-Requiere Docker Desktop (o cualquier motor compatible con `docker compose`).
+**3. Arranque:**
 
 ```sh
-cp .env.example .env              # completar claves y modelos
-docker compose build
-docker compose run --rm asistente asistente doctor --llm
-docker compose up -d              # http://127.0.0.1:8787
-docker compose run --rm asistente asistente tools
+uv run asistente up        # modelos locales + contenedores; la primera vez descarga
+                           # unos 6 GB de modelos y construye las imágenes
+uv run asistente compose exec asistente asistente doctor
 ```
 
-- La configuración llega desde `.env` (no se copia a la imagen).
-- `data/`, `secrets/` y `config/` se montan como volúmenes: sobreviven a reconstruir la imagen.
-- El puerto se publica solo en `127.0.0.1:8787`; no es accesible desde otros equipos.
-- El contenedor corre con un usuario sin privilegios.
+Abre http://127.0.0.1:8787.
+
+**4. Cuentas** (una vez cada una):
+- Google Calendar: ver más abajo.
+- Plaud: `uv run asistente login plaud`, en tu Terminal.
+- Carbonio: si usas VPN, ver «Carbonio y VPN».
+
+**Día a día:**
+- `uv run asistente up` y `uv run asistente down`.
+- `uv run asistente compose logs -f asistente` para ver los registros.
+- Cualquier `docker compose …` con los secretos: `uv run asistente compose …`. Revocación: `docs/revocacion.md`.
+
+**Qué deja la imagen** (1,25 GB):
+- Corre con un usuario sin privilegios, sin capacidades de Linux y sin escalada de privilegios.
+- El puerto se publica solo en `127.0.0.1`, y la app rechaza `Host` y `Origin` que no sean locales.
+- `data/`, `secrets/` y `config/` son volúmenes: sobreviven a reconstruir la imagen.
+
+**Cambiar de modelo:** `LLM_PROVIDER` (`anthropic`, `openai` u `openai_compatible`). Para un modelo local, `LLM_BASE_URL` y `LLM_API_KEY`.
 
 ## Google Calendar (una vez por cuenta)
 
@@ -238,10 +240,16 @@ El resto del tráfico sigue por la VPN. Si el panel de estado dice "correo NO di
 
 ## Desarrollo
 
+Necesita además Node 20 o superior.
+
 ```sh
+uv sync
+npm --prefix mcp ci --ignore-scripts                 # servidores MCP, versiones fijadas
+npm --prefix web ci && npm --prefix web run build
 uv run ruff check .
-uv run pytest            # pruebas sin cuentas reales
-uv run pytest -m eval    # evaluaciones con el modelo real (Monday sigue simulado)
+uv run pytest            # pruebas sin cuentas reales (servidores simulados)
+uv run pytest -m eval    # evaluaciones con el modelo real; conectores simulados (spec 14)
+uv run asistente run     # fuera del contenedor, con SQLite (http://127.0.0.1:8787)
 ```
 
-Los datos locales (conversaciones, auditoría, caché) van en `data/` y los secretos en `.env` y `secrets/`; ninguno se versiona.
+Los datos locales (`data/`) y las sesiones (`secrets/`) no se versionan.

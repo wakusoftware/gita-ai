@@ -72,8 +72,12 @@ def _check_llm_config(settings: Settings) -> list[Check]:
 def _check_voice(settings: Settings) -> Check | None:
     if not settings.voice_enabled:
         return None
-    ok = bool(settings.openai_key)
-    detail = "definida" if ok else "falta OPENAI_API_KEY (o pon VOICE_ENABLED=false)"
+    # La síntesis va por el proveedor elegido (ElevenLabs u OpenAI); el dictado es local.
+    if settings.tts_provider == "elevenlabs":
+        ok, var = bool(settings.eleven_api_key), "ELEVEN_API_KEY"
+    else:
+        ok, var = bool(settings.openai_key), "OPENAI_API_KEY"
+    detail = f"{var} definida" if ok else f"falta {var} (o pon VOICE_ENABLED=false)"
     return Check("Clave de voz", ok, detail)
 
 
@@ -88,6 +92,12 @@ def _check_data_dir(settings: Settings) -> Check:
         return Check("Carpeta de datos", False, f"no se puede escribir: {exc}")
 
 
+CARBONIO_MISSING = (
+    "faltan CARBONIO_USER_NAME o CARBONIO_PASSWORD: escríbelos en .env y ejecuta "
+    "`uv run asistente secrets import`"
+)
+
+
 def _check_carbonio(settings: Settings) -> list[Check]:
     if not settings.carbonio_webmail_url:
         return []
@@ -95,10 +105,14 @@ def _check_carbonio(settings: Settings) -> list[Check]:
 
     from asistente.carbonio.client import CarbonioError
     from asistente.carbonio.connector import start_carbonio
+    from asistente.connectors.auth import MissingCredential
 
     async def probe() -> list[Check]:
         try:
             c = await start_carbonio(settings)
+        except MissingCredential:
+            # Instalación nueva: se dice qué falta, sin traza (H9).
+            return [Check("Carbonio", False, CARBONIO_MISSING)]
         except CarbonioError as exc:
             return [Check("Carbonio", False, str(exc))]
         try:

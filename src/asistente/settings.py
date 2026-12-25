@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     )
 
     # Identidad
-    assistant_name: str = "Jarvis"
+    assistant_name: str = "Tars"
     language: str = "es"
     timezone: str = "America/Caracas"
 

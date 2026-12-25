@@ -67,7 +67,10 @@ def build_chat_model(settings: Settings, tier: Tier = "main") -> ModelProfile:
 
     own_server = bool(settings.llm_base_url) and provider is not LLMProvider.ANTHROPIC
     if not own_server and not key:
-        raise ModelConfigError("Falta LLM_API_KEY en .env.")
+        raise ModelConfigError(
+            "Falta LLM_API_KEY (escríbela en .env y ejecuta "
+            "`uv run asistente secrets import`: queda en el Llavero)."
+        )
 
     if provider is LLMProvider.ANTHROPIC:
         from langchain_anthropic import ChatAnthropic

@@ -26,7 +26,9 @@ def server_env(spec: ConnectorSpec, settings: Settings) -> dict[str, str]:
     if isinstance(auth, EnvTokenAuth):
         value = _lookup(settings, auth.var)
         if not value:
-            raise MissingCredential(f"Falta {auth.var} en .env.")
+            raise MissingCredential(
+                f"Falta {auth.var} (escríbela en .env y ejecuta `uv run asistente secrets import`)."
+            )
         return {auth.pass_as or auth.var: value}
     # google_oauth (H2) y server_managed_oauth (H3) no pasan secretos por entorno.
     return {}

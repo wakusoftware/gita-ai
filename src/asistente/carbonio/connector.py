@@ -74,7 +74,8 @@ async def start_carbonio(
         settings.carbonio_webmail_url and settings.carbonio_user_name and settings.carbonio_password
     ):
         raise MissingCredential(
-            "Faltan CARBONIO_WEBMAIL_URL, CARBONIO_USER_NAME o CARBONIO_PASSWORD en .env."
+            "Faltan CARBONIO_WEBMAIL_URL, CARBONIO_USER_NAME o CARBONIO_PASSWORD (escríbelos en "
+            ".env y ejecuta `uv run asistente secrets import`)."
         )
     client = CarbonioClient(
         settings.carbonio_webmail_url,

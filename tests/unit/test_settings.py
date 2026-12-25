@@ -44,3 +44,24 @@ def test_base_url_must_be_http():
 
     with pytest.raises(ValidationError, match="LLM_BASE_URL"):
         Settings(_env_file=None, llm_base_url="llm.local")
+
+
+def test_doctor_reports_missing_carbonio_credentials_without_crashing(tmp_path):
+    """Instalación desde cero (H9): sin usuario ni contraseña, doctor dice qué falta."""
+    from asistente.cli import CARBONIO_MISSING, _check_carbonio
+    from asistente.settings import Settings
+
+    s = Settings(_env_file=None, carbonio_webmail_url="https://webmail.example", data_dir=tmp_path)
+    [check] = _check_carbonio(s)
+    assert not check.ok and check.detail == CARBONIO_MISSING
+
+
+def test_doctor_asks_for_the_key_of_the_chosen_voice_provider(tmp_path):
+    from asistente.cli import _check_voice
+    from asistente.settings import Settings
+
+    s = Settings(_env_file=None, voice_enabled=True, tts_provider="elevenlabs", openai_api_key="k")
+    check = _check_voice(s)
+    assert not check.ok and "ELEVEN_API_KEY" in check.detail
+    s = Settings(_env_file=None, voice_enabled=True, tts_provider="openai", openai_api_key="k")
+    assert _check_voice(s).ok

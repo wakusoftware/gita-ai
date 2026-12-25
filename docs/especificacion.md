@@ -1019,57 +1019,18 @@ API del backend (mínima):
 
 ## 12. Configuración
 
-`.env.example`:
+La referencia es el archivo `.env.example` de la raíz: un solo lugar, para que no se desfase (H9). Contiene:
+- **Identidad:** nombre del asistente, idioma y zona horaria.
+- **Modelo:** proveedor, modelos principal y rápido, `LLM_BASE_URL` para el modelo local (4.2.6), zona y `AGENT_MODE`.
+- **Voz:** síntesis (`TTS_PROVIDER`, `TTS_MODEL`, `TTS_VOICE`) y dictado local (`DICTATION_URL`).
+- **Conectores:** Carbonio, Monday, puerto del inicio de sesión de Google y escritura en Calendar.
+- **Briefing, privacidad y aplicación:** URLs locales de Qwen y de los embeddings, puerto y base de datos.
 
-```dotenv
-# Identidad
-ASSISTANT_NAME=Jarvis
-LANGUAGE=es
-TIMEZONE=America/Caracas
+Reglas:
+- Los secretos nunca quedan en `.env` (11.1). `asistente secrets import` los pasa al Llavero, y `asistente up` genera los internos: `GOOGLE_TOKEN_KEY`, `PRIVACY_LLM_API_KEY`, `POSTGRES_PASSWORD`, `SANDBOX_API_KEY` y `WHISPER_API_KEY`.
+- Dentro del contenedor, `compose.yaml` fija las direcciones internas: Postgres, sandbox, SearXNG y los servicios nativos por `host.docker.internal`.
+- Las reglas de negocio no van en `.env`: tableros, políticas, privacidad, briefing, límites de tareas y de investigación están en `config/*.yaml`.
 
-# Modelo
-LLM_PROVIDER=openai                 # anthropic | openai | openai_compatible
-LLM_MODEL=gpt-6.3-astra             # verificar el identificador vigente
-LLM_MODEL_FAST=gpt-6-luna           # verificar el identificador vigente
-LLM_API_KEY=                        # con openai puede quedar vacía si está OPENAI_API_KEY
-LLM_BASE_URL=                       # solo para openai_compatible (Fase 2)
-LLM_ZONE=external                   # external | internal
-
-# Voz
-VOICE_ENABLED=true
-DICTATION_URL=http://host.docker.internal:8791   # whisper.cpp local: dictado y voz (8.1, 8.3)
-TTS_PROVIDER=openai
-TTS_PROVIDER=elevenlabs            # u openai (Realtime API: gpt-realtime-2.1-mini, voz marin)
-TTS_MODEL=eleven_v4_turbo          # síntesis de la respuesta hablada
-TTS_VOICE=4VDZLGtT3KMPG6CtDKCT     # Ligia Elena (venezolana); ELEVEN_API_KEY en el Llavero
-TTS_VOICE=marin
-OPENAI_API_KEY=
-
-# Conectores
-CARBONIO_WEBMAIL_URL=https://webmail.bcv.org.ve
-CARBONIO_USER_NAME=
-CARBONIO_PASSWORD=
-MONDAY_API_TOKEN=
-OAUTH_CALLBACK_PORT=8788           # inicio de sesión de Google; clientes en secrets/google/<cuenta>_client.json
-# Las cuentas de Google y sus calendarios se declaran en config/connectors.yaml (6.3.1)
-CALENDAR_WRITE_ENABLED=false        # true solo si se habilita CU-11
-
-# Briefing
-BRIEFING_ENABLED=true
-BRIEFING_TIME=07:30
-
-# Aplicación
-APP_HOST=127.0.0.1                  # compose lo fija en 0.0.0.0 dentro del contenedor
-APP_PORT=8787
-DATABASE_URL=postgresql://asistente:<clave>@postgres:5432/asistente
-POSTGRES_PASSWORD=
-EMBEDDINGS_MODEL=text-embedding-3-large # verificar el vigente
-JOB_MAX_HOURS=24
-SANDBOX_URL=http://sandbox:8080       # servicio interno del compose
-# Búsqueda web (7.11): proveedor en config/web.yaml (openai | searxng)
-SEARXNG_URL=http://searxng:8080       # servicio interno del compose
-LOG_LEVEL=INFO
-```
 
 Comandos de la CLI:
 
@@ -1111,6 +1072,16 @@ Cada hito termina con sus pruebas en verde y una demostración reproducible desd
 - **Imagen:** de 2,05 GB a 1,25 GB. Se construye en etapas; la final lleva solo el entorno de Python ya instalado, `node` (sin `npm` ni `npx`), los servidores MCP sin mapas de fuente ni tipos, y la interfaz. `uv` y su caché quedan fuera. Incluye `HEALTHCHECK` contra `/api/health`.
 - **Contenedores:** `cap_drop: [ALL]` y `no-new-privileges` en el asistente, el gestor del sandbox y la base. Probado: conectores, sandbox sin red y sin claves en el entorno, y `docker inspect` sin secretos.
 - **No aplicado:** la raíz de solo lectura (`read_only`). Compose no la admite con secretos que llegan por variable de entorno, y los secretos en archivo dejarían claves en disco (11.1).
+
+**H9, entrega 3 (instalación desde cero):**
+- **README:** reescrito con el estado actual y la instalación desde cero (Homebrew, `.env`, `secrets import`, `asistente up`, cuentas). El modo local sin contenedor pasa a «Desarrollo».
+- **Configuración:** `.env.example` al día. Entra `ELEVEN_API_KEY` y salen `STT_*`, que ya no se usaban. La sección 12 remite al archivo en vez de copiarlo.
+- **Probado en un clon limpio, con la imagen construida sin caché:** 1,25 GB. Sin claves, la app arranca y su pantalla dice qué falta.
+- **Arreglos que salieron de esa prueba:**
+  - `doctor` ya no se cae sin credenciales de Carbonio;
+  - pide la clave del proveedor de voz elegido;
+  - los mensajes de clave faltante remiten a `secrets import`;
+  - el nombre por omisión es Tars.
 
 Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diario; luego la base de datos y la memoria, que necesitan las tareas largas y la búsqueda; el multi-agente cuando ya hay suficientes herramientas para justificarlo; la voz y el HUD al final porque no cambian el núcleo.
 
