@@ -47,6 +47,38 @@ def test_transcribes_through_the_secret_path_with_spanish_and_terms():
     assert "GSI, Monday" in body
 
 
+def test_the_secret_path_never_reaches_the_log():
+    import logging
+
+    from asistente.logs import RedactingFormatter
+
+    lines = []
+
+    class Capture(logging.Handler):
+        def emit(self, record):
+            lines.append(self.format(record))
+
+    handler = Capture()
+    handler.setFormatter(RedactingFormatter(logging.BASIC_FORMAT))
+    logger = logging.getLogger("httpx")
+    level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        d = Dictation("http://w", "clave", WhisperConfig(), whisper_transport([]))
+        asyncio.run(d.transcribe(wav_bytes()))
+        try:
+            raise RuntimeError("404 for url http://w/inference-clave")
+        except RuntimeError:
+            logger.exception("fallo")
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    text = "\n".join(lines)
+    assert text.count("/inference-***") >= 2  # la llamada y la traza
+    assert "clave" not in text
+
+
 def test_silence_hallucinations_are_dropped():
     d = Dictation("http://w", "clave", WhisperConfig(), whisper_transport([], "[Música]"))
     assert asyncio.run(d.transcribe(wav_bytes())) == ""

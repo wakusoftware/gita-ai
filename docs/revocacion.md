@@ -9,6 +9,7 @@ Ante sospecha de que la Mac o una credencial está comprometida, en este orden:
 | 3 | **Monday** (`MONDAY_API_TOKEN`) | Monday → avatar → Developers → My access tokens → *Regenerate* | Importar el token nuevo |
 | 4 | **Google** (dos cuentas) | https://myaccount.google.com/permissions → quitar el acceso de la app de cada cuenta | `asistente compose run --rm -p 127.0.0.1:8788:8788 asistente asistente login calendar --account <id>` |
 | 5 | **Clave de cifrado de Google** (`GOOGLE_TOKEN_KEY`) | Borrarla del Llavero (Acceso a Llaveros → `gita-ai`) | Borrar `secrets/google/*.json` (tokens) y volver a iniciar sesión en las dos cuentas |
+| 6 | **Claves internas** (`WHISPER_API_KEY`, `PRIVACY_LLM_API_KEY`, `SANDBOX_API_KEY`) | Con el asistente detenido (`uv run asistente down`), borrarlas del Llavero | `uv run asistente up` genera otras |
 
 Luego: `uv run asistente down`, revisar `GET /api/audit` en busca de actividad que no reconozcas y volver a arrancar con `uv run asistente up`.
 

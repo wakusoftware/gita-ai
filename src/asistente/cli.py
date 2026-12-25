@@ -12,6 +12,7 @@ from pathlib import Path
 import typer
 from pydantic import ValidationError
 
+from asistente import logs
 from asistente.settings import LLMProvider, Settings
 
 app = typer.Typer(help="Asistente ejecutivo de IA.", no_args_is_help=True)
@@ -288,7 +289,7 @@ def run() -> None:
     import uvicorn
 
     settings = Settings()
-    logging.basicConfig(level=settings.log_level)
+    logs.setup(settings.log_level)
     typer.echo(f"{settings.assistant_name} en http://127.0.0.1:{settings.app_port}")
     uvicorn.run(
         "asistente.api.app:app_factory",
