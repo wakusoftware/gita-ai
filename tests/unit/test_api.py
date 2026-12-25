@@ -297,3 +297,22 @@ def test_briefing_speak_sends_only_the_counts_text(client):
     assert r.status_code == 200 and r.content == b"\x00\x00" * 10
     assert "Hoy tienes una reunión." in seen[0]
     assert "Rosaura" not in seen[0] and "Rosaura" not in unquote(r.headers["X-Voz-Texto"])
+
+
+def test_empty_model_answer_is_reported(settings):
+    """Spec 14, «Fallos»: si el modelo no escribe nada, el usuario lo sabe."""
+    from asistente.api.app import EMPTY_ANSWER
+
+    main, fast = profile([AIMessage("")]), profile([AIMessage("resumen")])
+
+    async def factory(s):
+        return await start_runtime(s, main=main, fast=fast)
+
+    settings.web_dist.mkdir(parents=True)
+    (settings.web_dist / "index.html").write_text(TOKEN_PLACEHOLDER)
+    app = create_app(settings, runtime_factory=factory)
+    with TestClient(app) as c:
+        c.headers["X-Session-Token"] = app.state.session_token
+        events = sse_events(c.post("/api/chat", json={"message": "hola"}).text)
+    text = "".join(d["text"] for k, d in events if k == "token")
+    assert text == EMPTY_ANSWER

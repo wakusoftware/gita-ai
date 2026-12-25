@@ -91,7 +91,8 @@ class TurnRegistry:
             except Exception as exc:  # noqa: BLE001 - el error se informa al usuario
                 turn.exception = exc
                 log.exception("Fallo en el turno del hilo %s", thread_id)
-                turn.push(ServerSentEvent(event="error", data={"message": error_message}))
+                message = explain(exc, error_message)
+                turn.push(ServerSentEvent(event="error", data={"message": message}))
             finally:
                 turn.done = True
                 turn.finished_at = time.monotonic()
@@ -125,3 +126,34 @@ class TurnRegistry:
         for tid, turn in list(self._turns.items()):
             if turn.done and turn.finished_at and now - turn.finished_at > KEEP_FINISHED_S:
                 del self._turns[tid]
+
+
+def explain(exc: BaseException, fallback: str) -> str:
+    """Mensaje claro para los fallos del modelo (spec 14, «Fallos»): cuota agotada, límite
+    de peticiones, clave inválida, sin conexión o error del proveedor. Se reconoce por el
+    nombre de la clase y el código HTTP, sin depender de un proveedor concreto."""
+    name = type(exc).__name__
+    status = getattr(exc, "status_code", None)
+    text = str(exc).lower()
+    if "ratelimit" in name.lower() or status == 429:
+        if "insufficient_quota" in text or "quota" in text or "billing" in text:
+            return (
+                "Se agotó la cuota o el saldo del modelo. Revisa la facturación del proveedor; "
+                "lo local (agenda, briefing, HUD) sigue disponible."
+            )
+        return "El modelo está limitando las peticiones. Intenta de nuevo en un minuto."
+    if (
+        "authentication" in name.lower()
+        or "permissiondenied" in name.lower()
+        or status
+        in (
+            401,
+            403,
+        )
+    ):
+        return "La clave del modelo no es válida o no tiene permiso. Revisa el Llavero."
+    if "connection" in name.lower() or "timeout" in name.lower() or "connecterror" in name.lower():
+        return "No hay conexión con el modelo. Revisa la red o la VPN e intenta de nuevo."
+    if "internalserver" in name.lower() or (isinstance(status, int) and status >= 500):
+        return "El proveedor del modelo respondió con un error temporal. Intenta de nuevo."
+    return fallback

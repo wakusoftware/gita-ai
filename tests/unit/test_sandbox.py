@@ -183,6 +183,8 @@ def test_docker_create_has_no_network_and_drops_privileges():
     assert "no-new-privileges" in host["SecurityOpt"]
     assert host["Memory"] == 4096 * 1024 * 1024 and host["PidsLimit"] == 256
     assert "Binds" not in host  # nada del equipo montado en el sandbox
+    env = seen["body"].get("Env") or []  # ni claves ni tokens en el entorno (spec 14)
+    assert not [e for e in env if any(w in e.upper() for w in ("KEY", "TOKEN", "PASS", "SECRET"))]
 
 
 # --- gestor HTTP -----------------------------------------------------------------------

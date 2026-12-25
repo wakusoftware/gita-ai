@@ -65,3 +65,24 @@ async def test_errors_are_reported_to_followers():
     events = [e for e in [e async for e in turn.follow()] if e is not None]
     assert [e.event for e in events] == ["thread", "token", "error", "done"]
     assert events[2].data["message"] == "El asistente falló en este turno."
+
+
+def test_model_failures_are_explained_to_the_user():
+    """Spec 14, «Fallos»: cuota, límite, clave, red y error del proveedor, con mensaje claro."""
+    from asistente.api.turns import explain
+
+    def err(name, message="", status=None):
+        cls = type(name, (Exception,), {})
+        e = cls(message)
+        if status is not None:
+            e.status_code = status
+        return e
+
+    fb = "El asistente falló."
+    assert "cuota" in explain(err("RateLimitError", "insufficient_quota", 429), fb)
+    assert "limitando" in explain(err("RateLimitError", "too many", 429), fb)
+    assert "clave" in explain(err("AuthenticationError", status=401), fb)
+    assert "conexión" in explain(err("APIConnectionError"), fb)
+    assert "conexión" in explain(err("ConnectError"), fb)
+    assert "temporal" in explain(err("InternalServerError", status=503), fb)
+    assert explain(ValueError("otra cosa"), fb) == fb

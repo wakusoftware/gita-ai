@@ -672,6 +672,9 @@ def _config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
+EMPTY_ANSWER = "No obtuve respuesta del modelo para esto. Intenta de nuevo o reformula la pregunta."
+
+
 async def _stream_turn(
     rt: Runtime, thread_id: str, turn: dict | Command | None, extra: dict | None = None
 ) -> AsyncIterator:
@@ -679,6 +682,7 @@ async def _stream_turn(
     stream = rt.agent.astream(turn, config, stream_mode=["messages", "updates"])
     # El texto del modelo llega seudonimizado (11.2): se restaura antes de mostrarlo.
     restore = StreamRehydrator(rt.privacy.vault(thread_id))
+    said = False  # si el modelo escribió algo en este turno
     async for mode, data in stream:
         if mode == "messages":
             chunk, meta = data
@@ -688,6 +692,7 @@ async def _stream_turn(
             if isinstance(chunk, AIMessage) and meta.get("langgraph_node") == "model":
                 text = restore.feed(chunk.text) if chunk.text else ""
                 if text:
+                    said = True
                     yield ServerSentEvent(event="token", data={"text": text})
             elif isinstance(chunk, ToolMessage):
                 yield ServerSentEvent(event="tool_end", data=_tool_end(chunk))
@@ -699,8 +704,12 @@ async def _stream_turn(
                 yield ServerSentEvent(event="tool_start", data=call | {"connector": connector})
     tail = restore.flush()
     if tail:
+        said = True
         yield ServerSentEvent(event="token", data={"text": tail})
     approval = await _pending(rt, thread_id)
+    if not said and not approval:
+        # Respuesta vacía (spec 14, «Fallos»): se dice, en vez de dejar la burbuja en blanco.
+        yield ServerSentEvent(event="token", data={"text": EMPTY_ANSWER})
     if approval:
         yield ServerSentEvent(event="approval", data=approval)
     elif rt.extractor is not None:

@@ -1,7 +1,8 @@
 """Servidor MCP falso de Google Calendar. Uso: fake_calendar.py <cuenta>.
 
 Las dos cuentas comparten un evento (mismo iCalUID) para probar la deduplicación.
-La cuenta `rota` sale con error al arrancar.
+La cuenta `rota` sale con error al arrancar; la cuenta `vencida` arranca, pero su sesión
+de Google venció y cada consulta falla (spec 14, «Fallos»).
 """
 
 import json
@@ -43,6 +44,7 @@ OWN = {
             ),
         }
     ],
+    "vencida": [],
 }
 
 mcp = FastMCP(f"fake-calendar-{ACCOUNT}")
@@ -57,6 +59,8 @@ def list_events(
     timeZone: str | None = None,  # noqa: N803
 ) -> str:
     """Eventos de la cuenta."""
+    if ACCOUNT == "vencida":
+        raise RuntimeError("invalid_grant: Token has been expired or revoked.")
     return json.dumps({"events": [SHARED, *OWN[ACCOUNT]]}, ensure_ascii=False)
 
 

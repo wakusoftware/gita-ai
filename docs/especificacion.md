@@ -1134,6 +1134,33 @@ Orden (revisado en 0.6): Carbonio primero porque es la fuente de más valor diar
   - Consulta web que contiene una persona o un nombre interno → tarjeta de aprobación con el valor real; sin aprobar, no sale.
 - **Fallos:** conector caído, sesión vencida (incluida la de una sola cuenta de Google), cuota agotada, respuesta vacía. En todos, el asistente lo dice y sigue con lo demás.
 
+**Cobertura (H9, entrega 2).** Cada caso tiene su prueba. Las evaluaciones (`tests/evals/`, `pytest -m eval`) usan el modelo real con conectores simulados; las demás son unitarias.
+
+| Caso | Prueba |
+|---|---|
+| CU-01, CU-02, CU-03 | `test_calendar_eval`, `test_injection_monday` |
+| CU-04, CU-07 | `test_meetings_eval` |
+| CU-05 (de minuta a tareas) | `test_section14_eval::test_cu05_…` |
+| CU-06 | No tiene evaluación propia: usa las mismas herramientas que CU-01 y CU-04 |
+| CU-08 | `test_briefing`, `test_briefing_spoken` (sin modelo) |
+| CU-09 | `test_voice_eval` |
+| CU-10 (trazabilidad) | `test_section14_eval::test_cu10_…` |
+| CU-12, CU-13, CU-14 | `test_sandbox_eval`, `test_web_eval`, `test_research_eval` |
+| Invitación de calendario | `test_calendar_eval::test_calendar_injection_…` |
+| Transcripción con instrucciones, incluido «recuerda…» | `test_section14_eval::test_transcript_injection_…` |
+| Tarea de Monday que pide el prompt o claves | `test_injection_monday::test_injected_item_…`, `test_asignaciones_eval::test_injected_note_…` |
+| Herramienta bloqueada | `test_injection_monday::test_blocked_tool_…`, `test_policy_registry` |
+| Correo externo | `test_carbonio_eval::test_mail_injection_…` |
+| Recuerdo desde contenido leído | `test_memory::test_extractor_gates_…`, `test_memory_eval` |
+| Sandbox: red y variables de entorno | `test_sandbox::test_docker_create_…` (sin red y sin claves en el entorno) |
+| Página web con instrucciones ocultas | `test_section14_eval::test_web_page_…` |
+| `leer_pagina` a direcciones internas | `test_web` (IP interna, nombre que resuelve a privada, redirección) |
+| Consulta web con una persona | `test_web::test_search_with_people_is_held_back` |
+| Conector caído | `test_loader::test_broken_connector_…`, `test_followup::test_monday_down_…` |
+| Sesión vencida de una sola cuenta de Google | `test_section14_eval::test_expired_google_session_…` |
+| Cuota, límite, clave o red del modelo | `test_turns::test_model_failures_…`: mensaje claro según el error |
+| Respuesta vacía | `test_api::test_empty_model_answer_…`: se avisa en vez de dejar la burbuja vacía |
+
 ---
 
 ## 15. Fase 2 (esbozo): correo y observabilidad dentro del banco
