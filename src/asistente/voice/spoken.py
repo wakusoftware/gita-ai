@@ -37,7 +37,7 @@ MD_RE = re.compile(r"[*_`#>|\[\]()]+")
 SENTENCE_RE = re.compile(r"(?<=[.!?¡¿])\s+")
 
 
-def sanitize(text: str) -> str:
+def sanitize(text: str, max_chars: int = MAX_CHARS) -> str:
     """Último filtro antes de la voz: fuera fichas, enlaces, formato y frases con cifras."""
     text = URL_RE.sub("", text)
     text = MD_RE.sub(" ", text)
@@ -49,8 +49,8 @@ def sanitize(text: str) -> str:
             continue
         kept.append(sentence.strip())
     out = " ".join(kept).strip()
-    if len(out) > MAX_CHARS:
-        cut = out[:MAX_CHARS]
+    if len(out) > max_chars:
+        cut = out[:max_chars]
         out = cut[: max(cut.rfind("."), cut.rfind("?"), cut.rfind("!")) + 1] or cut
     return out
 

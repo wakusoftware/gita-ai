@@ -10,6 +10,7 @@ import {
   type BriefingData,
   type PortfolioData,
 } from "./api";
+import { FollowUp } from "./FollowUp";
 import { PortfolioBoards, RiskList } from "./Portfolio";
 
 const hour = (iso: string) =>
@@ -31,7 +32,11 @@ const day = (iso: string | null) =>
       )
     : "";
 
-export function BriefingView() {
+export function BriefingView({
+  onAsk,
+}: {
+  onAsk?: (text: string) => void; // abre una conversación nueva con este pedido
+}) {
   const [data, setData] = useState<BriefingData | null>(null);
   const [dates, setDates] = useState<string[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
@@ -110,6 +115,8 @@ export function BriefingView() {
         </p>
       )}
       {data && <BriefingBody data={data} />}
+
+      <FollowUp onAsk={onAsk} />
 
       <h2 className="briefing-h">Portafolio de proyectos</h2>
       {!portfolio && <p className="muted">Cargando…</p>}

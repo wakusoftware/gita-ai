@@ -50,7 +50,7 @@ DOMAINS = (
         "la agenda combinada (todas las cuentas y Carbonio), eventos y las reuniones grabadas "
         "en Plaud con sus minutas y compromisos",
         connectors=("calendar", "plaud"),
-        names=("agenda_combinada", "reuniones"),
+        names=("agenda_combinada", "reuniones", "compromisos_sin_tarea"),
     ),
     Domain(
         "proyectos",

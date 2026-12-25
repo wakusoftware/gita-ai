@@ -231,3 +231,69 @@ def test_correction_in_the_same_turn_keeps_one_version(settings):
     files = [f for k, d in events if k == "tool_end" for f in d.get("files", [])]
     # Dos entregas de la misma versión: la interfaz muestra solo la última.
     assert [(f["nombre"], f["version"]) for f in files] == [("Informe.md", 1)] * 2
+
+
+def test_compromisos_endpoints_dismiss_and_restore(client):
+    """«No aplica» desde la vista Briefing: id validado y auditado."""
+    seen: list = []
+
+    class Reviews:
+        async def dismiss(self, cid, texto=""):
+            seen.append(("no_aplica", cid))
+
+        async def restore(self, cid):
+            seen.append(("restaurar", cid))
+
+    class Follow:
+        reviews = Reviews()
+
+        async def review(self, dias=None, today=None):
+            return {"ok": True, "compromisos": [], "dias": dias}
+
+    rt = client.app.state.runtime
+    rt.followup = Follow()
+    assert client.get("/api/compromisos?dias=500").json()["dias"] == 120
+    assert client.post("/api/compromisos/0123456789abcdef/no-aplica").json() == {"ok": True}
+    assert client.delete("/api/compromisos/0123456789abcdef/no-aplica").status_code == 200
+    assert client.post("/api/compromisos/..%2Fx/no-aplica").status_code in (400, 404)
+    assert client.post("/api/compromisos/ZZZ/no-aplica").status_code == 400
+    assert seen == [("no_aplica", "0123456789abcdef"), ("restaurar", "0123456789abcdef")]
+
+
+def test_briefing_speak_sends_only_the_counts_text(client):
+    """«Escúchalo»: a la síntesis va el texto de conteos, no el briefing con nombres."""
+    from urllib.parse import unquote
+
+    seen: list[str] = []
+
+    class Speech:
+        async def stream(self, text_future):
+            seen.append(await text_future)
+            yield b"\x00\x00" * 10
+
+    class Store:
+        async def dates(self):
+            return []
+
+    class Brief:
+        import zoneinfo
+
+        tz = zoneinfo.ZoneInfo("America/Caracas")
+        store = Store()
+
+        async def stop(self):  # el cierre de la app detiene el programador
+            return None
+
+        async def latest(self):
+            return {
+                "destacado": "Prepara el comité con Rosaura Villegas.",
+                "dia": {"agenda": {"ok": True, "eventos": [
+                    {"titulo": "Comité con Rosaura Villegas", "solapa": False}]}},
+            }  # fmt: skip
+
+    rt = client.app.state.runtime
+    rt.speech, rt.briefing = Speech(), Brief()
+    r = client.post("/api/briefing/speak")
+    assert r.status_code == 200 and r.content == b"\x00\x00" * 10
+    assert "Hoy tienes una reunión." in seen[0]
+    assert "Rosaura" not in seen[0] and "Rosaura" not in unquote(r.headers["X-Voz-Texto"])

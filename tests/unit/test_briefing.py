@@ -340,3 +340,43 @@ async def _broken(tmp_path):
     assert content["dia"]["agenda"]["ok"] is False
     assert content["dia"]["asignaciones"]["ok"] is False
     assert content["proyectos"]["ok"] is False and content["destacado"] is None
+
+
+def test_briefing_includes_commitments_without_task(tmp_path):
+    """«Sin seguimiento» (9.1 punto 5): los sin tarea y los dudosos, y el total al modelo."""
+
+    class Follow:
+        class cfg:
+            max_lista = 1
+
+        async def review(self, dias=None, today=None):
+            row = {"id": "a" * 16, "que": "Contratar auditoría", "quien": None,
+                   "cuando": None, "vencido": False, "reunion": "Comité SOC",
+                   "reunion_fecha": "2026-12-20", "certeza": "alta"}  # fmt: skip
+            return {
+                "ok": True,
+                "detalle": "",
+                "totales": {"sin_tarea": 2, "dudoso": 1, "con_tarea": 1},
+                "compromisos": [
+                    {**row, "clase": "sin_tarea"},
+                    {**row, "id": "b" * 16, "que": "Otro", "clase": "sin_tarea"},
+                    {**row, "id": "c" * 16, "clase": "dudoso", "tarea": {"nombre": "X"}},
+                    {**row, "id": "d" * 16, "clase": "con_tarea"},
+                ],
+            }
+
+    async def run():
+        seen: list[str] = []
+        svc, _engine, conn = await service(tmp_path, seen, [])
+        svc.followup = Follow()
+        content = await svc.generate(datetime(2026, 12, 21, 7, 30, tzinfo=ZoneInfo(TZ)))
+        await conn.close()
+        return content, seen
+
+    content, seen = asyncio.run(run())
+    s = content["seguimiento"]
+    assert s["ok"] and s["totales"]["sin_tarea"] == 2
+    assert [c["que"] for c in s["sin_tarea"]] == ["Contratar auditoría"]  # max_lista
+    assert s["dudosos"][0]["tarea"] == {"nombre": "X"}
+    assert '"compromisos_sin_tarea": {"total": 2' in seen[0]
+    assert "a" * 16 not in seen[0]  # sin ids hacia el modelo

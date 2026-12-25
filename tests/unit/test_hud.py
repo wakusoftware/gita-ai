@@ -67,3 +67,38 @@ def test_a_broken_calendar_does_not_break_the_hud():
     data = asyncio.run(hud.snapshot())
     assert data["agenda"]["ok"] is False and data["agenda"]["eventos"] == []
     assert data["compromisos"]["ok"] is False
+
+
+def test_commitments_panel_shows_only_gaps_when_crossed():
+    """Con el cruce (9.2), el panel muestra solo los sin tarea y los dudosos."""
+
+    class Follow:
+        def __init__(self, ok=True):
+            self.ok = ok
+
+        async def review(self, dias=None, today=None):
+            if not self.ok:
+                return {"ok": False, "compromisos": []}
+            base = {"reunion": "Seguimiento SOC", "reunion_fecha": "2026-12-18",
+                    "vencido": False}  # fmt: skip
+            return {
+                "ok": True,
+                "totales": {"sin_tarea": 1, "dudoso": 1, "con_tarea": 1},
+                "compromisos": [
+                    {**base, "que": "Contratar auditoría", "clase": "sin_tarea"},
+                    {**base, "que": "Informe", "clase": "dudoso", "tarea": {"nombre": "X"}},
+                    {**base, "que": "Ya está", "clase": "con_tarea"},
+                ],
+            }
+
+    panels = HudPanels(None, Meetings(), "America/Caracas", Follow())
+    c = asyncio.run(panels.snapshot())["compromisos"]
+    assert c["cruzado"] and c["totales"]["sin_tarea"] == 1
+    assert [(i["texto"], i["clase"], i["tarea"]) for i in c["items"]] == [
+        ("Informe", "dudoso", "X"),
+        ("Contratar auditoría", "sin_tarea", None),
+    ]
+    # Sin Monday, vuelve a los compromisos abiertos sin cruzar.
+    c = asyncio.run(HudPanels(None, Meetings(), "America/Caracas", Follow(False)).snapshot())
+    assert not c["compromisos"].get("cruzado")
+    assert [i["texto"] for i in c["compromisos"]["items"]] == ["Enviar el informe de incidentes"]

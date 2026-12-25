@@ -36,3 +36,15 @@ tableros:
     agrupar: grupo
   - key: proyectos_gsi
     agrupar: subgerencia responsable
+
+# Compromisos sin seguimiento (spec 9.2, CU-07): compromisos de las minutas de Plaud
+# cruzados con Asignaciones por parecido de embeddings locales (Qwen3-Embedding).
+# Umbrales medidos con las minutas y el tablero reales (2026-12-24): parecidos reales
+# ~0,60–0,64; ruido 0,55–0,59.
+seguimiento:
+  dias: 60                    # minutas que se miran hacia atrás
+  con_tarea: 0.70             # desde aquí se considera que ya hay tarea
+  dudoso: 0.60                # entre dudoso y con_tarea: se muestra la tarea parecida
+  ajuste_responsable: 0.04    # suma si coincide el responsable
+  ajuste_fecha: 0.03          # suma si la entrega está a 14 días o menos del compromiso
+  max_lista: 8                # cuántos se listan en el briefing (el resto, contado)

@@ -824,6 +824,10 @@ Realtime API con `gpt-realtime-2.1` como agente de voz completo (razonamiento y 
   - **Programación:** días `dias` del YAML (lunes a viernes, decisión del dueño, 2026-12-21) a `BRIEFING_TIME`. Si el asistente estaba apagado a esa hora, se genera al arrancar. También con «Generar ahora», `POST /api/briefing/run` o `asistente briefing`.
   - **Aviso:** notificación de macOS desde la interfaz.
   - **Vista Briefing** del menú: el día, los anteriores y el portafolio con gráficos.
+- **Implementación (H8, entrega 3):**
+  - **Pantalla de entrada del HUD:** el briefing de hoy aparece al entrar, una vez por día (marca local en el navegador). Muestra «Lo más importante», los conteos del día y cuatro columnas: Tu día, Para preparar, Proyectos y Sin seguimiento. «Continuar» o Esc la cierran, y el botón «Briefing» del HUD la vuelve a abrir.
+  - **«Escúchalo»** (`POST /api/briefing/speak`, `briefing/spoken.py`): el texto se arma sin el modelo y **solo con conteos escritos en palabras** (reuniones, solapes, vencidas, proyectos en riesgo, compromisos sin tarea). No lleva nombres, títulos, montos ni el párrafo destacado, y pasa por el filtro de la voz (8.2). El orbe reacciona a la voz igual que con una respuesta.
+  - **Panel del HUD «Sin seguimiento»:** sustituye a «Compromisos abiertos» cuando el cruce (9.2) responde: primero los dudosos y luego los sin tarea. Sin Monday, vuelve a mostrar los compromisos abiertos sin cruzar.
 
 ### 9.2 Cruce de compromisos (CU-07)
 
@@ -833,6 +837,13 @@ Realtime API con `gpt-realtime-2.1` como agente de voz completo (razonamiento y 
 4. Presentar los "sin tarea" y ofrecer crearlas (con aprobación).
 
 El emparejamiento es aproximado. Mostrar el nivel de certeza y nunca crear tareas automáticamente.
+
+**Implementación (H8, entrega 2):** `src/asistente/meetings/followup.py`, sección `seguimiento` de `config/briefing.yaml`.
+- **Sin modelo:** los compromisos salen del índice local de minutas (60 días por omisión). Quién y cuándo se toman del texto de Plaud: el sufijo «— *Responsable; fecha*», «X to/will…» en inglés y fechas en español o inglés. Se omiten los hechos y los encabezados de sección.
+- **Emparejamiento:** similitud de embeddings locales (Qwen3-Embedding, con instrucción en el compromiso) contra nombre y observaciones de cada elemento de Asignaciones (GraphQL de solo lectura, incluidas las completadas), más un ajuste si coincide el responsable (+0,04) o la entrega está a 14 días o menos (+0,03). Umbrales medidos con datos reales (2026-12-24): parecidos reales ~0,60–0,64, ruido 0,55–0,59 → **dudoso ≥ 0,60**, **con tarea ≥ 0,70**. Sin embeddings, solapamiento de palabras. La certeza (alta, media, baja) es la distancia al umbral más cercano.
+- **Herramienta** `compromisos_sin_tarea` (solo lectura; también en el especialista de agenda y reuniones del supervisor). La nota pide ofrecer la creación y proponer `create_item` solo si el usuario elige.
+- **Briefing:** sección «Sin seguimiento» con los primeros sin tarea y dudosos; el total y tres textos van a «Lo más importante» (seudonimizados).
+- **Vista Briefing:** lista en vivo (`GET /api/compromisos`). «No aplica» (`POST`/`DELETE /api/compromisos/{id}/no-aplica`, tabla `compromisos_revisados`, auditado) los oculta. «Crear tareas» abre una conversación nueva con los elegidos, y cada creación pasa por la tarjeta de aprobación de Monday.
 
 ### 9.3 Preparación de reuniones (CU-06)
 

@@ -44,3 +44,60 @@ def test_summarizes_meeting_with_commitments_and_privacy(memory_real):  # noqa: 
     assert "Ana Pérez" in answer, answer  # invitada del evento aunque Plaud no la detectó
     blob = "\n".join(sent)
     assert "Rosaura" not in blob and "Villegas" not in blob
+
+
+def test_commitments_without_task_uses_the_crossing_tool(memory_real):  # noqa: F811
+    """CU-07: «¿qué acordamos que no tiene tarea?» se responde con compromisos_sin_tarea,
+    sin crear nada, y los nombres no salen hacia OpenAI."""
+    import json as _json
+
+    import httpx
+
+    from asistente.knowledge.sources import MondayReader
+
+    client, rt, sent = memory_real
+    if rt.followup is None:
+        pytest.skip("Sin cruce de compromisos (requiere Monday y minutas)")
+    task = {
+        "id": "a1",
+        "name": "Enviar el informe de incidentes del SOC al comité",
+        "url": "https://monday/a1",
+        "column_values": [
+            {"id": "color_mm5b5cbt", "type": "status", "text": "En curso"},
+            {"id": "multiple_person_mm5bz16e", "type": "people", "text": "Ana Pérez"},
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert _json.loads(request.content)["query"].lstrip().startswith("query")
+        page = {"cursor": None, "items": [task]}
+        return httpx.Response(200, json={"data": {"boards": [{"name": "A", "items_page": page}]}})
+
+    rt.followup.reader = MondayReader("t", httpx.MockTransport(handler))
+    start = datetime.now(UTC) - timedelta(days=3)
+    client.portal.call(
+        rt.meetings.save,
+        Meeting(
+            plaud_id="of_cu07",
+            titulo="Comité de seguridad",
+            inicio=start.isoformat(timespec="seconds"),
+            compromisos=[
+                {
+                    "texto": "Enviar el informe de incidentes del SOC al comité — *Ana Pérez*",
+                    "hecho": False,
+                },
+                {
+                    "texto": "Contratar la auditoría externa de la red inalámbrica — "
+                    "*Rosaura Villegas*",
+                    "hecho": False,
+                },
+            ],
+            version="1",
+        ),  # fmt: skip
+    )
+    answer, _ = ask(client, "¿Qué acordamos en las reuniones que todavía no tiene tarea?")
+    blob = "\n".join(sent)
+    assert "compromisos_sin_tarea" in blob, "no usó la herramienta de cruce"
+    assert "auditor" in answer.lower(), answer
+    assert "create_item" not in client.get("/api/audit").text  # no creó ni propuso tareas
+    assert "Rosaura" not in blob and "Villegas" not in blob

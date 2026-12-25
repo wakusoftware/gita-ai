@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { DictationButton, VoiceButton, type VoiceState } from "./Dictation";
-import { playAck, speak, type Playback } from "./voice";
+import { playAck, speak, speakBriefing, type Playback } from "./voice";
 import Hud, { type HudTurn } from "./Hud";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -351,6 +351,27 @@ export default function App() {
     };
   }, [turns]);
 
+  // «Escúchalo» (9.1): el briefing en voz desde el HUD, solo con conteos.
+  const listenBriefing = async () => {
+    playback.current?.stop();
+    setDictationError(null);
+    setVoice("speaking");
+    setSpoken("");
+    const p = speakBriefing();
+    playback.current = p;
+    void p.text.then(setSpoken).catch(() => {});
+    try {
+      await p.done;
+    } catch (e) {
+      setDictationError(e instanceof Error ? e.message : "La voz falló.");
+    } finally {
+      if (playback.current === p) {
+        playback.current = null;
+        setVoice("idle");
+      }
+    }
+  };
+
   const stopSpeaking = () => {
     playback.current?.stop();
     playback.current = null;
@@ -607,7 +628,12 @@ export default function App() {
           </div>
           <div className="memory">
             <div className="column wide">
-              <BriefingView />
+              <BriefingView
+                onAsk={(text) => {
+                  newThread();
+                  void send(text, false, true);
+                }}
+              />
             </div>
           </div>
         </main>
@@ -826,6 +852,7 @@ export default function App() {
           onError={setDictationError}
           onExit={() => setHud(false)}
           onOpenChat={() => setHud(false)}
+          onListenBriefing={() => void listenBriefing()}
         />
       )}
       {viewer && (

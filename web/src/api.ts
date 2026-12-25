@@ -201,7 +201,16 @@ export type HudData = {
   compromisos: {
     ok: boolean;
     detalle: string;
-    items: { texto: string; reunion: string; fecha: string | null }[];
+    cruzado?: boolean; // cruzados con Asignaciones (9.2): solo sin tarea y dudosos
+    totales?: { sin_tarea: number; dudoso: number; con_tarea: number };
+    items: {
+      texto: string;
+      reunion: string;
+      fecha: string | null;
+      clase?: "sin_tarea" | "dudoso";
+      vencido?: boolean;
+      tarea?: string | null;
+    }[];
   };
 };
 export const fetchHud = () => get<HudData>("/api/hud");
@@ -592,6 +601,24 @@ export type BriefingData = {
     compromisos: string[];
     pendientes: string[];
   }[];
+  seguimiento?: {
+    ok: boolean;
+    detalle: string;
+    totales?: { sin_tarea: number; dudoso: number; con_tarea: number };
+    sin_tarea?: BriefCommitment[];
+    dudosos?: BriefCommitment[];
+  };
+};
+export type BriefCommitment = {
+  id: string;
+  que: string;
+  quien: string | null;
+  cuando: string | null;
+  vencido: boolean;
+  reunion: string;
+  reunion_fecha: string;
+  certeza: string;
+  tarea?: { nombre: string; enlace: string; estado: string } | null;
 };
 export type BriefingResponse = {
   briefing: BriefingData | null;
@@ -605,5 +632,39 @@ export const fetchBriefing = (fecha?: string) =>
   );
 export const runBriefing = () =>
   send<BriefingResponse>("POST", "/api/briefing/run");
+// --- Compromisos sin seguimiento (9.2) ---------------------------------------------
+export type Commitment = {
+  id: string;
+  que: string;
+  quien: string | null;
+  cuando: string | null;
+  vencido: boolean;
+  reunion: string;
+  reunion_fecha: string;
+  clase: "sin_tarea" | "dudoso" | "con_tarea";
+  certeza: "alta" | "media" | "baja";
+  tarea?: {
+    nombre: string;
+    enlace: string;
+    estado: string;
+    responsable: string | null;
+    completada: boolean;
+  };
+};
+export type CommitmentsData = {
+  ok: boolean;
+  detalle?: string;
+  desde?: string;
+  tablero?: string;
+  enlace_tablero?: string;
+  totales?: { sin_tarea: number; dudoso: number; con_tarea: number };
+  compromisos: Commitment[];
+};
+export const fetchCommitments = () => get<CommitmentsData>("/api/compromisos");
+export const dismissCommitment = (id: string) =>
+  send<{ ok: boolean }>("POST", `/api/compromisos/${id}/no-aplica`);
+export const restoreCommitment = (id: string) =>
+  send<{ ok: boolean }>("DELETE", `/api/compromisos/${id}/no-aplica`);
+
 export const fetchPortfolio = (fresh = false) =>
   get<PortfolioData>(fresh ? "/api/portafolio?fresh=true" : "/api/portafolio");

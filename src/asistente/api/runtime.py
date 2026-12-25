@@ -30,6 +30,12 @@ from asistente.knowledge.indexer import load_config as load_knowledge_config
 from asistente.knowledge.sources import MondayReader
 from asistente.knowledge.tools import build_knowledge_tool
 from asistente.llm.factory import ModelProfile, build_chat_model
+from asistente.meetings.followup import (
+    FollowUp,
+    FollowUpConfig,
+    ReviewStore,
+    build_followup_tool,
+)
 from asistente.meetings.plaud import PlaudReader
 from asistente.meetings.store import MeetingStore
 from asistente.meetings.sync import MeetingSync
@@ -87,6 +93,7 @@ class Runtime:
     hud: HudPanels | None = None
     ack: AckClips | None = None
     briefing: BriefingService | None = None
+    followup: FollowUp | None = None
     job_config: JobConfig | None = None
 
     async def aclose(self) -> None:
@@ -169,7 +176,7 @@ async def start_runtime(
             privacy.detector.store = detections
         if privacy.enabled:
             tools.append(build_calc_tool())
-        bank = extractor = memory_mw = knowledge = indexer = meetings = None
+        bank = extractor = memory_mw = knowledge = indexer = meetings = followup = None
         approvals = connectors.write_tools()
         if storage.store is not None:
             bank = MemoryBank(storage.store)
@@ -190,6 +197,20 @@ async def start_runtime(
             tools.append(build_knowledge_tool(knowledge))
             # Con lo ya indexado responde aunque Plaud esté caído; sin sync no cruza agenda.
             tools.append(build_meetings_tool(meetings, sync, settings.timezone))
+            if pending_reader is not None:
+                # Compromisos sin tarea (9.2): minutas × Asignaciones, embeddings locales.
+                reviews = ReviewStore(storage.db)
+                await reviews.setup()
+                followup = FollowUp(
+                    meetings,
+                    reviews,
+                    pending_reader,
+                    load_boards(settings.config_dir),
+                    settings.timezone,
+                    FollowUpConfig.load(settings.config_dir),
+                    embeddings,
+                )
+                tools.append(build_followup_tool(followup))
         files = FileStore(settings.data_dir / "generados")
         files.purge()
         sandbox = None
@@ -302,6 +323,7 @@ async def start_runtime(
             settings.briefing_time,
             agenda_tool=agenda,
             meetings=meetings,
+            followup=followup,
             reader=pending_reader,
             boards=boards,
             portfolio=Portfolio(pending_reader, boards, briefing_cfg) if pending_reader else None,
@@ -337,9 +359,10 @@ async def start_runtime(
         dictation=dictation,
         fast=fast,
         speech=speech,
-        hud=HudPanels(agenda, meetings, settings.timezone),
+        hud=HudPanels(agenda, meetings, settings.timezone, followup),
         ack=AckClips(speech, settings.data_dir / "voz") if speech else None,
         briefing=briefing,
+        followup=followup,
     )
     if rt.ack is not None and settings.voice_warm_ack:
         # Las frases de acuse se sintetizan una vez y quedan en disco.

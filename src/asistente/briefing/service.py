@@ -70,6 +70,7 @@ class BriefingService:
         *,
         agenda_tool=None,
         meetings=None,
+        followup=None,
         reader=None,
         boards: list[Board] | None = None,
         portfolio: Portfolio | None = None,
@@ -83,6 +84,7 @@ class BriefingService:
         self.time = briefing_time
         self.agenda_tool = agenda_tool
         self.meetings = meetings
+        self.followup = followup
         self.reader = reader
         self.assignments = next((b for b in boards or [] if b.key == "asignaciones"), None)
         self.portfolio = portfolio
@@ -126,12 +128,13 @@ class BriefingService:
         async with self._lock:
             now = now or datetime.now(self.tz)
             today = now.date()
-            agenda, assignments, prepare_src, recent, projects = await asyncio.gather(
+            agenda, assignments, prepare_src, recent, projects, follow = await asyncio.gather(
                 self._agenda(today),
                 self._assignments(today),
                 self._meetings_since(today - timedelta(days=self.cfg.minutas_relacionadas_dias)),
                 self._recent(now),
                 self._projects(today),
+                self._followup(today),
             )
             content: dict[str, Any] = {
                 "fecha": today.isoformat(),
@@ -141,6 +144,7 @@ class BriefingService:
                 "preparar": self._prepare(agenda.get("_raw", []), prepare_src),
                 "proyectos": projects["resumen"],
                 "reuniones": recent,
+                "seguimiento": follow,
             }
             agenda.pop("_raw", None)
             content["destacado"] = await self._highlight(content)
@@ -331,6 +335,31 @@ class BriefingService:
             for m in found[:5]
         ]
 
+    async def _followup(self, today: date) -> dict:
+        """Sin seguimiento (9.2): compromisos de reuniones sin tarea en Asignaciones."""
+        if self.followup is None:
+            return {"ok": False, "detalle": "Sin minutas o sin Monday."}
+        try:
+            data = await self.followup.review(today=today)
+        except Exception as exc:
+            log.warning("Briefing: no se pudo cruzar compromisos: %s", exc)
+            return {"ok": False, "detalle": "No se pudieron cruzar los compromisos."}
+        if not data["ok"]:
+            return {"ok": False, "detalle": data.get("detalle", "")}
+        top = self.followup.cfg.max_lista
+        keep = ("id", "que", "quien", "cuando", "vencido", "reunion", "reunion_fecha",
+                "certeza", "tarea")  # fmt: skip
+        rows = [c for c in data["compromisos"] if c["clase"] != "con_tarea"]
+        return {
+            "ok": True,
+            "detalle": data.get("detalle", ""),
+            "totales": data["totales"],
+            "sin_tarea": [{k: c.get(k) for k in keep} for c in rows if c["clase"] == "sin_tarea"][
+                :top
+            ],
+            "dudosos": [{k: c.get(k) for k in keep} for c in rows if c["clase"] == "dudoso"][:top],
+        }
+
     async def _projects(self, today: date) -> dict:
         if self.portfolio is None:
             return {"resumen": {"ok": False, "detalle": "Monday no está conectado."}, "foto": None}
@@ -388,6 +417,12 @@ class BriefingService:
             "proyectos_en_riesgo": (content["proyectos"] or {}).get("en_riesgo"),
             "cambios_en_proyectos": (content["proyectos"] or {}).get("cambios"),
             "reuniones_recientes": content["reuniones"],
+            "compromisos_sin_tarea": {
+                "total": ((content.get("seguimiento") or {}).get("totales") or {}).get("sin_tarea"),
+                "mas_recientes": [
+                    c["que"] for c in (content.get("seguimiento") or {}).get("sin_tarea", [])[:3]
+                ],
+            },
         }
         text = json.dumps(_strip_links(brief), ensure_ascii=False)[:20000]
         try:

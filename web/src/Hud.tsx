@@ -5,13 +5,16 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  fetchBriefing,
   fetchHud,
   fetchPortfolio,
+  type BriefingData,
   type HudData,
   type PortfolioData,
   type Status,
   type ToolTrace,
 } from "./api";
+import { HudBriefing } from "./HudBriefing";
 import { PortfolioBoards, RiskList } from "./Portfolio";
 import { useVoiceCapture, type VoiceState } from "./Dictation";
 // three.js solo se descarga al entrar al HUD.
@@ -116,6 +119,7 @@ export default function Hud({
   onError,
   onExit,
   onOpenChat,
+  onListenBriefing,
 }: {
   status: Status | null;
   turn: HudTurn | null;
@@ -131,6 +135,7 @@ export default function Hud({
   onError: (message: string) => void;
   onExit: () => void;
   onOpenChat: () => void;
+  onListenBriefing: () => void;
 }) {
   const capture = useVoiceCapture(
     {
@@ -147,6 +152,33 @@ export default function Hud({
   const [panels, setPanels] = useState<HudData | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [brief, setBrief] = useState<BriefingData | null>(null);
+  const [showBrief, setShowBrief] = useState(false);
+  const today = new Date().toLocaleDateString("en-CA"); // AAAA-MM-DD local
+
+  // Pantalla de entrada (H8 entrega 3): el briefing de hoy, una vez por día al entrar.
+  useEffect(() => {
+    fetchBriefing()
+      .then((r) => {
+        setBrief(r.briefing);
+        const day = new Date().toLocaleDateString("en-CA");
+        let seen: string | null = null;
+        try {
+          seen = localStorage.getItem("hud-briefing-visto");
+        } catch {
+          seen = null;
+        }
+        if (r.briefing?.fecha === day && seen !== day) {
+          setShowBrief(true);
+          try {
+            localStorage.setItem("hud-briefing-visto", day);
+          } catch {
+            /* sin almacenamiento */
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [now, setNow] = useState(() => new Date());
   const orb = useRef<HTMLButtonElement | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
@@ -210,12 +242,15 @@ export default function Hud({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || voice === "listening") return;
-      if (expanded) setExpanded(false);
+      if (showBrief) {
+        if (voice === "speaking") onStopSpeaking();
+        setShowBrief(false);
+      } else if (expanded) setExpanded(false);
       else onExit();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [voice, onExit, expanded]);
+  }, [voice, onExit, expanded, showBrief, onStopSpeaking]);
 
   // «Muéstrame los proyectos» (o el portafolio) amplía los gráficos.
   const question = turn?.question ?? "";
@@ -330,6 +365,11 @@ export default function Hud({
         </div>
         <div className="hud-links">
           <span className="hud-chip">{connected.length} fuentes en línea</span>
+          {brief && (
+            <button onClick={() => setShowBrief((v) => !v)} title="Briefing del día">
+              Briefing
+            </button>
+          )}
           <button onClick={onOpenChat}>Ver en el chat</button>
           <button onClick={onExit} title="Salir (Esc)">
             Salir
@@ -416,26 +456,47 @@ export default function Hud({
       </section>
 
       <section className={"hud-panel hud-commit" + litClass("hud-commit")}>
-        <h3>Compromisos abiertos</h3>
+        <h3>
+          {panels?.compromisos.cruzado ? "Sin seguimiento" : "Compromisos abiertos"}
+          {panels?.compromisos.totales && (
+            <span className="hud-count">
+              {panels.compromisos.totales.sin_tarea} sin tarea ·{" "}
+              {panels.compromisos.totales.dudoso} dudosos
+            </span>
+          )}
+        </h3>
         {!panels && <p className="hud-muted">Cargando…</p>}
         {panels && panels.compromisos.items.length === 0 && (
           <p className="hud-muted">
-            {panels.compromisos.ok
-              ? "Ninguno en las reuniones de los últimos dos meses."
-              : panels.compromisos.detalle}
+            {!panels.compromisos.ok
+              ? panels.compromisos.detalle
+              : panels.compromisos.cruzado
+                ? "Todos los compromisos de las reuniones tienen tarea."
+                : "Ninguno en las reuniones de los últimos dos meses."}
           </p>
         )}
         <ul className="hud-list">
           {panels?.compromisos.items.map((c, i) => (
-            <li key={i}>
+            <li
+              key={i}
+              className={
+                c.clase === "dudoso" ? "doubt" : c.vencido ? "warn" : ""
+              }
+            >
               <span>{c.texto}</span>
               <em>
+                {c.clase === "dudoso" && c.tarea
+                  ? `Dudoso · parecida a ${c.tarea} · `
+                  : ""}
                 {c.fecha &&
-                  new Date(c.fecha).toLocaleDateString("es-VE", {
+                  new Date(
+                    c.fecha.length === 10 ? `${c.fecha}T12:00:00` : c.fecha,
+                  ).toLocaleDateString("es-VE", {
                     day: "numeric",
                     month: "short",
                   }) + " · "}
                 {c.reunion}
+                {c.vencido ? " · vencido" : ""}
               </em>
             </li>
           ))}
@@ -491,6 +552,21 @@ export default function Hud({
           </p>
         )}
       </section>
+
+      {showBrief && brief && !expanded && (
+        <HudBriefing
+          data={brief}
+          isToday={brief.fecha === today}
+          speaking={voice === "speaking"}
+          canSpeak={voiceEnabled}
+          onListen={onListenBriefing}
+          onStop={onStopSpeaking}
+          onClose={() => {
+            if (voice === "speaking") onStopSpeaking();
+            setShowBrief(false);
+          }}
+        />
+      )}
 
       {expanded && portfolio?.ok && (
         <div

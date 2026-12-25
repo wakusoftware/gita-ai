@@ -21,9 +21,10 @@ MAX_COMMITMENTS = 12
 
 
 class HudPanels:
-    def __init__(self, agenda_tool, meetings, timezone: str):
+    def __init__(self, agenda_tool, meetings, timezone: str, followup=None):
         self.agenda_tool = agenda_tool
         self.meetings = meetings
+        self.followup = followup  # cruce con Asignaciones (9.2): solo lo que no tiene tarea
         self.tz = ZoneInfo(timezone)
         self._cache: tuple[float, dict] | None = None
 
@@ -76,6 +77,35 @@ class HudPanels:
         }
 
     async def _commitments(self) -> dict[str, Any]:
+        if self.followup is not None:
+            try:
+                data = await self.followup.review()
+            except Exception as exc:
+                log.warning("HUD: no se pudieron cruzar los compromisos: %s", exc)
+                data = {"ok": False}
+            if data.get("ok"):
+                # Dudosos primero (son pocos y piden una revisión); luego los sin tarea.
+                rows = [c for c in data["compromisos"] if c["clase"] == "dudoso"] + [
+                    c for c in data["compromisos"] if c["clase"] == "sin_tarea"
+                ]
+                return {
+                    "ok": True,
+                    "cruzado": True,
+                    "totales": data["totales"],
+                    "detalle": "",
+                    "items": [
+                        {
+                            "texto": c["que"],
+                            "reunion": c["reunion"],
+                            "fecha": c["reunion_fecha"],
+                            "clase": c["clase"],
+                            "vencido": c["vencido"],
+                            "tarea": (c.get("tarea") or {}).get("nombre"),
+                        }
+                        for c in rows[:MAX_COMMITMENTS]
+                    ],
+                }
+            # Sin Monday: los compromisos abiertos de siempre, sin cruzar.
         if self.meetings is None:
             return {"ok": False, "detalle": "Plaud no está conectado.", "items": []}
         since = (datetime.now(self.tz) - timedelta(days=COMMITMENT_DAYS)).astimezone()

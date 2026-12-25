@@ -4,11 +4,13 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import quote, urlparse
 
@@ -25,6 +27,8 @@ from asistente.api.runtime import Runtime, start_runtime
 from asistente.api.turns import Turn, TurnRegistry
 from asistente.audit.store import AuditRow, args_summary
 from asistente.audit.store import now as audit_now
+from asistente.briefing.spoken import MAX_CHARS as SPOKEN_MAX
+from asistente.briefing.spoken import spoken_briefing
 from asistente.jobs.runner import JobRunner
 from asistente.jobs.store import CANCELADA, FALLIDA
 from asistente.jobs.store import parse as parse_iso
@@ -32,7 +36,7 @@ from asistente.privacy.engine import StreamRehydrator
 from asistente.settings import Settings, get_settings
 from asistente.voice.dictation import DictationError
 from asistente.voice.speech import RATE, SpeechError
-from asistente.voice.spoken import APPROVAL, ERROR, FALLBACK, spoken_summary
+from asistente.voice.spoken import APPROVAL, ERROR, FALLBACK, sanitize, spoken_summary
 
 log = logging.getLogger(__name__)
 
@@ -210,6 +214,69 @@ def create_app(
         content = await rt.briefing.generate()
         await _audit_job(rt, "generar_briefing", content["fecha"])
         return {"briefing": content, "fechas": await rt.briefing.store.dates()}
+
+    @app.post("/api/briefing/speak", dependencies=auth)
+    async def briefing_speak(rt: Runtime = Depends(runtime)) -> StreamingResponse:
+        """«Escúchalo» (9.1): el último briefing en voz, solo con conteos y sin nombres
+        (armado sin el modelo; ver briefing/spoken.py). PCM 16 bits mono, en trozos."""
+        if rt.speech is None:
+            raise HTTPException(503, "La voz no está configurada.")
+        if rt.briefing is None:
+            raise HTTPException(503, "El briefing no está disponible.")
+        content = await rt.briefing.latest()
+        if content is None:
+            raise HTTPException(404, "Todavía no hay briefing.")
+        # Defensa adicional: el filtro de la voz descarta frases con cifras o fichas.
+        text = sanitize(spoken_briefing(content, datetime.now(rt.briefing.tz)), SPOKEN_MAX)
+        ready: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        ready.set_result(text)
+        stream = rt.speech.stream(ready)
+        try:
+            first = await anext(stream)
+        except (StopAsyncIteration, SpeechError) as exc:
+            raise HTTPException(502, "La síntesis de voz no respondió.") from exc
+
+        async def body_bytes():
+            yield first
+            try:
+                async for chunk in stream:
+                    yield chunk
+            except SpeechError:
+                log.warning("La síntesis de voz se cortó")
+
+        return StreamingResponse(
+            body_bytes(),
+            media_type="audio/pcm",
+            headers={"X-Voz-Texto": quote(text), "X-Voz-Rate": str(RATE)},
+        )
+
+    @app.get("/api/compromisos", dependencies=auth)
+    async def compromisos(rt: Runtime = Depends(runtime), dias: int = 60) -> dict[str, Any]:
+        """Compromisos de reuniones cruzados con Asignaciones (9.2), en vivo y sin modelo."""
+        if rt.followup is None:
+            raise HTTPException(503, "El cruce de compromisos no está disponible.")
+        return await rt.followup.review(max(1, min(dias, 120)))
+
+    @app.post("/api/compromisos/{cid}/no-aplica", dependencies=auth)
+    async def compromiso_no_aplica(cid: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        """El usuario indica que un compromiso no necesita tarea: deja de aparecer."""
+        if rt.followup is None:
+            raise HTTPException(503, "El cruce de compromisos no está disponible.")
+        if not re.fullmatch(r"[0-9a-f]{16}", cid):
+            raise HTTPException(400, "Identificador inválido.")
+        await rt.followup.reviews.dismiss(cid)
+        await _audit_job(rt, "compromiso_no_aplica", cid)
+        return {"ok": True}
+
+    @app.delete("/api/compromisos/{cid}/no-aplica", dependencies=auth)
+    async def compromiso_restaurar(cid: str, rt: Runtime = Depends(runtime)) -> dict[str, Any]:
+        if rt.followup is None:
+            raise HTTPException(503, "El cruce de compromisos no está disponible.")
+        if not re.fullmatch(r"[0-9a-f]{16}", cid):
+            raise HTTPException(400, "Identificador inválido.")
+        await rt.followup.reviews.restore(cid)
+        await _audit_job(rt, "compromiso_restaurado", cid)
+        return {"ok": True}
 
     @app.get("/api/portafolio", dependencies=auth)
     async def portafolio(rt: Runtime = Depends(runtime), fresh: bool = False) -> dict[str, Any]:

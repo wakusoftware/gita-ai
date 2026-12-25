@@ -10,7 +10,13 @@ export type Playback = {
   level: () => number; // volumen de la voz (0–1), para el orbe del HUD
 };
 
-export function speak(threadId: string): Playback {
+export const speak = (threadId: string): Playback =>
+  playFrom("/api/voice/speak", { thread_id: threadId });
+
+// «Escúchalo» (9.1): el briefing en voz, solo con conteos y sin nombres (armado sin modelo).
+export const speakBriefing = (): Playback => playFrom("/api/briefing/speak");
+
+function playFrom(path: string, payload?: unknown): Playback {
   const controller = new AbortController();
   const ctx = new AudioContext();
   const analyser = ctx.createAnalyser();
@@ -34,10 +40,10 @@ export function speak(threadId: string): Playback {
   };
 
   const done = (async () => {
-    const r = await fetch("/api/voice/speak", {
+    const r = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Session-Token": TOKEN },
-      body: JSON.stringify({ thread_id: threadId }),
+      body: payload === undefined ? undefined : JSON.stringify(payload),
       signal: controller.signal,
     });
     if (!r.ok || !r.body) {

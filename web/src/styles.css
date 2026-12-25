@@ -706,3 +706,54 @@ a.pf-name:hover { text-decoration: underline; }
   .hud-panel, .hud-center { transform: none; animation: none; transition: none; }
   .hud-beams .beam { animation: none; }
 }
+
+/* «Sin seguimiento» (9.2): compromisos sin tarea, con «No aplica» y «Crear tareas». */
+.followup { margin-top: 8px; }
+.fu-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fu-list > li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start;
+  font-size: 0.92em; line-height: 1.4; padding: 6px 8px; border-radius: 6px; }
+.fu-list > li:hover { background: var(--hover); }
+.fu-list > li.warn { border-left: 2px solid var(--warn); }
+.fu-list input { margin-top: 3px; accent-color: var(--accent); }
+.fu-list em { color: var(--muted); font-style: normal; font-size: 0.92em; }
+.fu-list .fu-task { display: block; margin-top: 2px; }
+.fu-list a { color: var(--text); }
+.fu-na, .fu-more, .fu-bar > button { font: inherit; font-size: 0.85em; color: var(--text-2);
+  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+.fu-na { opacity: 0; transition: opacity 0.15s; }
+.fu-list > li:hover .fu-na, .fu-na:focus-visible { opacity: 1; }
+.fu-more { margin-top: 8px; }
+.fu-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+.fu-bar > button { font-size: 0.92em; padding: 6px 12px; color: var(--text); background: var(--panel); }
+.fu-bar > button:disabled { opacity: 0.5; cursor: default; }
+.fu-bar .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+@media (hover: none) { .fu-na { opacity: 1; } }
+
+/* HUD: «Sin seguimiento» y briefing de entrada (H8 entregas 2 y 3) */
+.hud-count { font-weight: 400; letter-spacing: 0.08em; color: var(--hud-dim); text-transform: none; }
+.hud-list > li.warn { border-left-color: rgba(255, 107, 107, 0.6); }
+.hud-list > li.doubt { border-left-style: dashed; }
+.hud-brief { z-index: 6; animation: hud-brief-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  background: var(--hud-bg); }
+@keyframes hud-brief-in { from { opacity: 0; transform: translateY(12px) scale(0.99); } }
+.hud-brief > header h3 { margin: 0; }
+.hud-old { color: var(--hud-warm); letter-spacing: 0.06em; }
+.hud-brief-actions { display: flex; gap: 8px; }
+.hud-mini.on { border-color: var(--hud-accent); color: var(--hud-accent);
+  box-shadow: 0 0 12px rgba(95, 212, 255, 0.35); }
+.hud-brief-lead { max-width: 900px; margin: 18px 0 6px; font-size: 1.15em; line-height: 1.6;
+  color: var(--hud-ink); border-left: 2px solid var(--hud-warm); padding-left: 14px; }
+.hud-brief-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 8px; }
+.hud-brief-stats > div { display: grid; gap: 2px; min-width: 120px; padding: 10px 14px;
+  border: 1px solid var(--hud-line); background: rgba(10, 30, 45, 0.5); }
+.hud-brief-stats strong { font-size: 1.7em; font-weight: 500; color: var(--hud-accent);
+  font-variant-numeric: tabular-nums; }
+.hud-brief-stats > div.warn strong { color: var(--hud-warm); }
+.hud-brief-stats span { font-size: 0.72em; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--hud-dim); }
+.hud-brief-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px 26px; margin-top: 14px; }
+.hud-brief-cols h4 { margin: 8px 0 10px; font-size: 0.72em; font-weight: 600; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--hud-accent); }
+@media (prefers-reduced-motion: reduce) { .hud-brief { animation: none; } }
