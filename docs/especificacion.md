@@ -896,6 +896,11 @@ Pantalla completa de inspiración ciencia ficción, con la voz al centro: el "mo
     - activos por grupo;
     - tendencia diaria.
   - **Vista ampliada:** con «Ampliar» o pidiendo «muéstrame los proyectos».
+  - **Ventana flotante de gráficos (2026-12-26, pedido del dueño):** al pedir un gráfico por voz, el PNG del sandbox (7.8) se abre en una ventana que es un objeto de la escena three.js, no una ventana real (`web/src/HudChart.tsx`).
+    - Se proyecta desde el orbe y queda a su izquierda, para poder seguir hablando. Se arrastra, la rueda cambia el tamaño, el doble clic la amplía y Esc o «cierra el gráfico» la cierran; el botón «Gráfico» la vuelve a abrir. Con varios gráficos se pasa de uno a otro.
+    - Un sombreador invierte la claridad sin cambiar los tonos, solo en pantalla: el archivo, el chat y los documentos conservan el fondo blanco.
+    - La imagen no va al modelo; el título de la figura llega solo a la interfaz.
+    - Con «reducir movimiento» aparece sin animación, y sin WebGL se muestra en un panel normal.
   - Los colores de estado van siempre con etiqueta y número. El briefing como pantalla de entrada llega en la entrega 3.
 
 API del backend (mínima):

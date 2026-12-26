@@ -14,7 +14,12 @@ from asistente.generated import FileStore
 from asistente.sandbox.docker_api import DockerAPI
 from asistente.sandbox.pool import DEFAULTS, SandboxError, SandboxPool
 from asistente.sandbox.service import create_manager
-from asistente.sandbox.tools import SandboxClient, build_sandbox_tool, render_result
+from asistente.sandbox.tools import (
+    SandboxClient,
+    _figure_title,
+    build_sandbox_tool,
+    render_result,
+)
 from asistente.settings import Settings
 from tests.fakes.fake_docker import PNG, FakeDocker
 
@@ -250,6 +255,7 @@ async def test_tool_saves_images_and_files_and_never_sends_image_to_model(tmp_pa
         ("grafico-1-1.png", "grafico", True),
         ("tabla.xlsx", "archivo", False),
     ]
+    assert [f.get("titulo") for f in files] == ["Ventas", None]  # título de la ventana del HUD
     assert store.get(files[0]["id"])[1].read_bytes() == PNG
     text = msg.content
     assert "pendiente 3.0" in text and "Ventas" in text and "tabla.xlsx" in text
@@ -268,6 +274,13 @@ async def test_tool_reports_unavailable_sandbox(tmp_path):
     )
     assert msg.content.startswith("Error: El sandbox no responde")
     await client.aclose()
+
+
+def test_figure_title_falls_back_to_the_axes():
+    result = {"figuras": [{"titulo": "", "ejes": [{"titulo": ""}, {"titulo": "Avance\nreal"}]}]}
+    assert _figure_title(result, 0) == "Avance real"
+    assert _figure_title(result, 1) == ""  # más imágenes que descripciones
+    assert _figure_title({"figuras": [{"error": "x"}]}, 0) == ""
 
 
 def test_render_result_error_and_timeout():

@@ -1096,7 +1096,7 @@ function GeneratedImage({ file }: { file: GeneratedFile }) {
   if (!url) return <div className="figure loading">Cargando gráfico…</div>;
   return (
     <figure className="figure">
-      <img src={url} alt={file.nombre} />
+      <img src={url} alt={file.titulo || file.nombre} />
       <figcaption>
         <a href={url} download={file.nombre}>
           Descargar {file.nombre}

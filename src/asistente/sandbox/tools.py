@@ -111,15 +111,19 @@ def build_sandbox_tool(client: SandboxClient, files: FileStore) -> BaseTool:
         saved = []
         cell = result.get("celda", 0)
         for kind, key in (("grafico", "imagenes"), ("archivo", "archivos")):
-            for item in result.get(key, []):
+            for i, item in enumerate(result.get(key, [])):
                 name = item["nombre"]
+                extra = {}
                 if kind == "grafico":
                     # Únicos en la conversación, para citarlos en un documento (7.10).
                     name = name.replace("grafico-", f"grafico-{cell}-", 1)
+                    # Título para la ventana del HUD; va a la interfaz, no al modelo.
+                    if title := _figure_title(result, i):
+                        extra["titulo"] = title
                 meta = files.save(
                     name, base64.b64decode(item["datos"]), "sandbox", current_thread()
                 )
-                saved.append({**meta.public(), "tipo": kind})
+                saved.append({**meta.public(), "tipo": kind, **extra})
         return render_result(result, saved), {"archivos": saved}
 
     return StructuredTool.from_function(
@@ -129,6 +133,14 @@ def build_sandbox_tool(client: SandboxClient, files: FileStore) -> BaseTool:
         args_schema=RunArgs,
         response_format="content_and_artifact",
     )
+
+
+def _figure_title(result: dict[str, Any], i: int) -> str:
+    """Título de la figura o, si no tiene, el del primer eje que lo tenga."""
+    figuras = result.get("figuras") or []
+    desc = figuras[i] if i < len(figuras) else {}
+    titles = [desc.get("titulo"), *(a.get("titulo") for a in desc.get("ejes") or [])]
+    return next((" ".join(t.split())[:120] for t in titles if t and t.strip()), "")
 
 
 def render_result(result: dict[str, Any], saved: list[dict]) -> str:

@@ -115,7 +115,7 @@ Usa estos datos directamente (ids de tablero y de columna) en vez de explorar la
 - Úsala cuando haga falta calcular, cruzar o agrupar datos, ajustar un modelo (scikit-learn, statsmodels) o graficar. Para una suma simple de montos basta `calcular`.
 - Primero obtén los datos con las herramientas de las fuentes; luego pásalos en `datos` (CSV o JSON) o escríbelos en el código. El sandbox no tiene internet ni acceso a las fuentes.
 - Las fichas van **siempre entre comillas** en el código; los montos se convierten con `monto("MONTO_1")`. Al usuario muéstrale los resultados en su respuesta, no el código (salvo que lo pida).
-- Gráficos: cuando el usuario pida una visualización o una gráfica ayude a entender, crea la figura con matplotlib/seaborn, con título y ejes en español. El usuario ve la imagen en el chat; tú solo recibes su descripción, así que no inventes detalles visuales.
+- Gráficos: cuando el usuario pida una visualización o una gráfica ayude a entender, crea la figura con matplotlib/seaborn, con título y ejes en español. El usuario ve la imagen en pantalla (en el chat, o en una ventana flotante si está en el modo HUD); tú solo recibes su descripción, así que no inventes detalles visuales.
 - Archivos para el usuario (Excel, CSV): guárdalos en `/work/salida/`; aparecen en el chat para descargar.
 - Si una celda falla, corrige y vuelve a ejecutar (máximo dos intentos); si sigue fallando, explica el problema.
 

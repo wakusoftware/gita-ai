@@ -707,6 +707,25 @@ a.pf-name:hover { text-decoration: underline; }
   .hud-beams .beam { animation: none; }
 }
 
+/* Ventana flotante de gráficos: vive en la escena three.js (HudChart.tsx). El lienzo solo
+   recibe el puntero cuando está sobre la ventana, así que el resto del HUD sigue activo. */
+.hud-chart { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+/* Con la ventana al lado, el texto bajo el orbe se estrecha para que no lo tape. */
+@media (min-width: 900px) {
+  .hud.with-chart :is(.hud-state, .hud-said, .hud-spoken, .hud-scan, .hud-error) { max-width: min(20vw, 290px); }
+}
+.hud-chart canvas { display: block; pointer-events: none; touch-action: none; }
+.hud-chart-keys { position: absolute; left: 50%; bottom: 12px; z-index: 5; display: flex; gap: 8px;
+  transform: translateX(-50%); opacity: 0; pointer-events: none; }
+.hud-chart-keys:focus-within { opacity: 1; pointer-events: auto; }
+.hud-chart-keys button { font: inherit; font-size: 0.8em; color: var(--hud-ink); background: var(--hud-bg);
+  border: 1px solid var(--hud-accent); border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+.hud-chart-flat { position: absolute; left: 24px; top: 80px; z-index: 4; margin: 0; padding: 12px;
+  width: min(560px, calc(100vw - 48px)); background: var(--hud-bg); border: 1px solid var(--hud-accent); }
+.hud-chart-flat header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.85em; }
+.hud-chart-flat header span { flex: 1; }
+.hud-chart-flat img { display: block; width: 100%; height: auto; }
+
 /* «Sin seguimiento» (9.2): compromisos sin tarea, con «No aplica» y «Crear tareas». */
 .followup { margin-top: 8px; }
 .fu-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

@@ -34,6 +34,7 @@ export type GeneratedFile = {
   bytes: number;
   inline: boolean;
   tipo?: "grafico" | "archivo" | "documento";
+  titulo?: string; // gráficos: el título de la figura
   vista_previa?: string;
   pdf?: string;
   paginas?: number;

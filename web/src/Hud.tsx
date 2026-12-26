@@ -9,6 +9,7 @@ import {
   fetchHud,
   fetchPortfolio,
   type BriefingData,
+  type GeneratedFile,
   type HudData,
   type PortfolioData,
   type Status,
@@ -21,6 +22,7 @@ import { useVoiceCapture, type VoiceState } from "./Dictation";
 // three.js solo se descarga al entrar al HUD.
 const Orb3D = lazy(() => import("./Orb3D"));
 const HudStage = lazy(() => import("./HudStage"));
+const HudChart = lazy(() => import("./HudChart"));
 
 // Panel que se ilumina cuando el asistente consulta cada fuente (la línea de luz del orbe).
 const PANEL_OF: Record<string, string> = {
@@ -158,6 +160,10 @@ export default function Hud({
   const [brief, setBrief] = useState<BriefingData | null>(null);
   const [showBrief, setShowBrief] = useState(false);
   const [showStrategy, setShowStrategy] = useState(false);
+  // Gráficos de la última respuesta que trajo alguno: se conservan al seguir conversando.
+  const [charts, setCharts] = useState<GeneratedFile[]>([]);
+  const [chartOpen, setChartOpen] = useState(false);
+  const [chartMounted, setChartMounted] = useState(false); // sigue montada al cerrarse
   const today = new Date().toLocaleDateString("en-CA"); // AAAA-MM-DD local
 
   // Pantalla de entrada (H8 entrega 3): el briefing de hoy, una vez por día al entrar.
@@ -246,7 +252,8 @@ export default function Hud({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || voice === "listening") return;
-      if (showBrief) {
+      if (chartOpen && !showBrief && !showStrategy && !expanded) setChartOpen(false);
+      else if (showBrief) {
         if (voice === "speaking") onStopSpeaking();
         setShowBrief(false);
       } else if (showStrategy) setShowStrategy(false);
@@ -255,7 +262,7 @@ export default function Hud({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [voice, onExit, expanded, showBrief, showStrategy, onStopSpeaking]);
+  }, [voice, onExit, expanded, showBrief, showStrategy, chartOpen, onStopSpeaking]);
 
   // «Muéstrame los proyectos» (o el portafolio) amplía los gráficos.
   const question = turn?.question ?? "";
@@ -272,7 +279,31 @@ export default function Hud({
       /\bqu[eé] (deber[ií]a|me sugieres|conviene) agendar\b/i.test(question)
     )
       setShowStrategy(true);
+    // «Cierra el gráfico» y «muéstrame el gráfico otra vez», sobre la ventana flotante.
+    if (/\b(cierra|quita|oculta)\b[^.?!]*\b(gr[aá]fic[oa]s?|ventana)\b/i.test(question))
+      setChartOpen(false);
+    else if (/\bgr[aá]fic[oa]s?\b[^.?!]*\b(otra vez|de nuevo|nuevamente)(?=\W|$)/i.test(question))
+      showCharts();
   }, [question]);
+
+  const showCharts = () => {
+    setShowBrief(false);
+    setShowStrategy(false);
+    setExpanded(false);
+    setChartMounted(true);
+    setChartOpen(true);
+  };
+  // Un gráfico nuevo en la respuesta abre la ventana flotante en cuanto está listo.
+  const fresh = (turn?.tools ?? [])
+    .flatMap((t) => t.files ?? [])
+    .filter((f) => f.tipo === "grafico" && f.inline);
+  const freshIds = fresh.map((f) => f.id).join("|");
+  useEffect(() => {
+    if (!freshIds) return;
+    setCharts(fresh);
+    showCharts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [freshIds]);
 
   // El orbe late con la voz: la tuya al escuchar, la del asistente al hablar.
   const micLevel = useRef(capture.level);
@@ -340,7 +371,7 @@ export default function Hud({
   const name = status?.assistant ?? "Asistente";
 
   return (
-    <div ref={root} className="hud" role="dialog" aria-label={`Modo HUD de ${name}`}>
+    <div ref={root} className={chartOpen ? "hud with-chart" : "hud"} role="dialog" aria-label={`Modo HUD de ${name}`}>
       <Suspense fallback={<div className="hud-grid" aria-hidden="true" />}>
         <HudStage
           pointer={pointer}
@@ -379,6 +410,14 @@ export default function Hud({
           {brief && (
             <button onClick={() => setShowBrief((v) => !v)} title="Briefing del día">
               Briefing
+            </button>
+          )}
+          {charts.length > 0 && (
+            <button
+              onClick={() => (chartOpen ? setChartOpen(false) : showCharts())}
+              title="Abrir o cerrar el último gráfico"
+            >
+              Gráfico
             </button>
           )}
           <button onClick={() => setShowStrategy((v) => !v)} title="Qué conviene hacer">
@@ -566,6 +605,20 @@ export default function Hud({
           </p>
         )}
       </section>
+
+      {chartMounted && charts.length > 0 && (
+        <Suspense fallback={null}>
+          <HudChart
+            files={charts}
+            open={chartOpen}
+            interactive={chartOpen && !showBrief && !showStrategy && !expanded}
+            pointer={pointer}
+            origin={() => orb.current?.getBoundingClientRect() ?? null}
+            onClose={() => setChartOpen(false)}
+            onClosed={() => setChartMounted(false)}
+          />
+        </Suspense>
+      )}
 
       {showBrief && brief && !expanded && (
         <HudBriefing
